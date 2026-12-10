@@ -753,6 +753,11 @@ export const en = {
   'hist.sessionAll': "All sessions",
   'gigs.session1': "1 session",
   'gigs.dueShort': "Due",
+  'gigs.pickDate': "Pick a date",
+  'gigs.clearDate': "Clear date",
+  'gigs.short.month': "Month",
+  'gigs.short.season': "Season",
+  'gigs.pickDateMenu': "Pick a date…",
 } as const;
 
 export type StringKey = keyof typeof en;
@@ -1510,4 +1515,9 @@ export const mr: Record<StringKey, string> = {
   'hist.sessionAll': "सर्व सत्रे",
   'gigs.session1': "1 सत्र",
   'gigs.dueShort': "बाकी",
+  'gigs.pickDate': "तारीख निवडा",
+  'gigs.clearDate': "तारीख काढा",
+  'gigs.short.month': "महिना",
+  'gigs.short.season': "हंगाम",
+  'gigs.pickDateMenu': "तारीख निवडा…",
 };

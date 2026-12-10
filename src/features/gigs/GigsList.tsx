@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { AlertCircle, ArrowRight, CalendarDays, ChevronDown, CircleCheck, MapPin, MoreHorizontal, PartyPopper, Plus, Users, Wallet } from 'lucide-react';
+import { AlertCircle, ArrowRight, CalendarDays, ChevronDown, CircleCheck, MapPin, MoreHorizontal, PartyPopper, Plus, Users, Wallet, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { TrumpetArt } from '@/components/Art';
 import { InstallCard } from '@/components/InstallPrompt';
@@ -40,13 +40,15 @@ export function GigsList() {
   const dues = useDues();
   const [status, setStatus] = useState<StatusFilter>('all');
   const [period, setPeriod] = useState<PeriodFilter>('all');
+  const [day, setDay] = useState<string | null>(null);
 
   const inRange = useMemo(() => {
     if (!gigs) return undefined;
     const today = todayISO();
     const p: Period | null = period === 'month' ? monthOf(today) : period === 'season' ? seasonOf(today, band?.season_start_month ?? 11) : null;
-    return gigs.filter((g) => inPeriod(g.gig.gig_date, p));
-  }, [gigs, period, band?.season_start_month]);
+    // A picked date wins over the range.
+    return gigs.filter((g) => (day ? g.gig.gig_date === day : inPeriod(g.gig.gig_date, p)));
+  }, [gigs, period, day, band?.season_start_month]);
 
   const counts = useMemo(
     () => ({
@@ -89,7 +91,7 @@ export function GigsList() {
 
       <main className="px-safe pb-6 lg:px-8">
         {gigs && gigs.length > 0 ? (
-          <div className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 pt-3 lg:mx-0 lg:px-0">
+          <div className="no-scrollbar -mx-4 flex items-center gap-1 overflow-x-auto px-4 pb-0.5 pt-3 min-[400px]:gap-2 lg:mx-0 lg:px-0">
             {(['all', 'open', 'finalized', 'cancelled'] as const)
               .filter((s) => s !== 'cancelled' || counts.cancelled > 0 || status === 'cancelled')
               .map((s) => (
@@ -97,7 +99,7 @@ export function GigsList() {
                   {t(`gigs.filter.${s}`)}
                 </FilterChip>
               ))}
-            <PeriodPicker value={period} onChange={setPeriod} />
+            <DateFilter period={period} onPeriod={setPeriod} day={day} onDay={setDay} />
           </div>
         ) : null}
 
@@ -150,41 +152,102 @@ function FilterChip({ selected, count, onClick, children }: { selected: boolean;
         onClick();
       }}
       className={cn(
-        'press flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-[14.5px] font-semibold',
+        'press flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[14px] font-semibold min-[400px]:gap-1.5 min-[400px]:px-3.5 min-[400px]:text-[14.5px]',
         selected ? 'bg-primary-ink text-white shadow-[0_6px_14px_rgb(24_40_90/0.28)]' : 'border border-hairline-strong bg-card text-ink',
       )}
     >
       {children}
       {count !== undefined ? (
-        <span className={cn('num min-w-6 rounded-full px-1.5 py-px text-center text-[12.5px] font-bold', selected ? 'bg-white/20 text-white' : 'bg-primary-soft text-primary-ink')}>{count}</span>
+        <span className={cn('num min-w-5 rounded-full px-1.5 py-px text-center text-[12px] font-bold', selected ? 'bg-white/20 text-white' : 'bg-primary-soft text-primary-ink')}>{count}</span>
       ) : null}
     </button>
   );
 }
 
-/** Date range as a pill with the phone's own picker (native select = big, familiar, accessible). */
-function PeriodPicker({ value, onChange }: { value: PeriodFilter; onChange: (p: PeriodFilter) => void }) {
-  const { t } = useI18n();
-  const label = value === 'all' ? t('gigs.filter.allDates') : t(`gigs.filter.${value}`);
+/**
+ * One compact date control: All dates / This month / This season / Pick a date… (the phone's own calendar).
+ * A picked day shows as "14 Dec ×". Kept small so every filter fits on one line on a phone.
+ */
+function DateFilter({ period, onPeriod, day, onDay }: { period: PeriodFilter; onPeriod: (p: PeriodFilter) => void; day: string | null; onDay: (d: string | null) => void }) {
+  const { t, formatDate } = useI18n();
+  const dateRef = useRef<HTMLInputElement>(null);
+  const openCalendar = () => {
+    const el = dateRef.current;
+    if (!el) return;
+    try {
+      el.showPicker();
+    } catch {
+      el.focus();
+      el.click();
+    }
+  };
+  const label = period === 'month' ? t('gigs.short.month') : period === 'season' ? t('gigs.short.season') : null;
+  const active = !!day || period !== 'all';
+
   return (
-    <label className="press relative ml-auto flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-hairline-strong bg-card pl-3 pr-2.5 text-[14.5px] font-semibold text-ink">
-      <CalendarDays className="h-[18px] w-[18px] text-primary" />
-      <span className="whitespace-nowrap">{label}</span>
-      <ChevronDown className="h-4 w-4 text-muted" />
-      <select
-        aria-label={t('gigs.filter.allDates')}
-        value={value}
+    <span
+      className={cn(
+        'press relative ml-auto flex h-10 shrink-0 items-center rounded-full text-[14px] font-semibold',
+        active ? 'bg-primary-ink text-white shadow-[0_6px_14px_rgb(24_40_90/0.28)]' : 'border border-hairline-strong bg-card text-ink',
+      )}
+    >
+      {day ? (
+        <>
+          <button type="button" onClick={openCalendar} aria-label={t('gigs.pickDate')} className="flex h-full items-center gap-1 pl-2.5 pr-0.5 min-[400px]:gap-1.5 min-[400px]:pl-3">
+            <CalendarDays className="hidden h-[17px] w-[17px] text-[#f3cf86] min-[400px]:block" />
+            <span className="num whitespace-nowrap">{formatDate(day, { day: 'numeric', month: 'short' })}</span>
+          </button>
+          <button
+            type="button"
+            aria-label={t('gigs.clearDate')}
+            onClick={() => {
+              tick(5);
+              onDay(null);
+            }}
+            className="mr-0.5 flex h-8 w-7 items-center justify-center rounded-full hover:bg-white/15 min-[400px]:mr-1 min-[400px]:w-8"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </>
+      ) : (
+        <label className="relative flex h-full cursor-pointer items-center gap-1 pl-2.5 pr-2 min-[400px]:pl-3 min-[400px]:pr-2.5">
+          <CalendarDays className={cn('h-[17px] w-[17px]', active ? 'text-[#f3cf86]' : 'text-primary')} />
+          {label ? <span className="whitespace-nowrap">{label}</span> : null}
+          <ChevronDown className={cn('h-4 w-4', active ? 'text-white/70' : 'text-muted')} />
+          <select
+            aria-label={t('gigs.filter.allDates')}
+            value={period}
+            onChange={(e) => {
+              tick(6);
+              const v = e.target.value;
+              if (v === 'pick') {
+                openCalendar();
+                return;
+              }
+              onPeriod(v as PeriodFilter);
+            }}
+            className="absolute inset-0 cursor-pointer opacity-0"
+          >
+            <option value="all">{t('gigs.filter.allDates')}</option>
+            <option value="month">{t('gigs.filter.month')}</option>
+            <option value="season">{t('gigs.filter.season')}</option>
+            <option value="pick">{t('gigs.pickDateMenu')}</option>
+          </select>
+        </label>
+      )}
+      <input
+        ref={dateRef}
+        type="date"
+        tabIndex={-1}
+        aria-hidden
+        value={day ?? ''}
         onChange={(e) => {
           tick(6);
-          onChange(e.target.value as PeriodFilter);
+          onDay(e.target.value || null);
         }}
-        className="absolute inset-0 cursor-pointer opacity-0"
-      >
-        <option value="all">{t('gigs.filter.allDates')}</option>
-        <option value="month">{t('gigs.filter.month')}</option>
-        <option value="season">{t('gigs.filter.season')}</option>
-      </select>
-    </label>
+        className="pointer-events-none absolute bottom-0 left-0 h-px w-px opacity-0"
+      />
+    </span>
   );
 }
 
