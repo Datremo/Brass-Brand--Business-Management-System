@@ -1,0 +1,16 @@
+node_modules
+dist
+dev-dist
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+coverage
+.vercel
+.env*.local
+*.tsbuildinfo
+
+# Local-only planning documents (kept on disk, never committed)
+docs/phase-1/
+docs/blueprint-v3.pdf
