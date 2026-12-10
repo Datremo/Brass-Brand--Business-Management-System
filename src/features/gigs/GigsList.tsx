@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { ChevronRight, Copy, HandCoins, MapPin, PartyPopper, Plus, Users } from 'lucide-react';
 import { AppHeader } from '@/components/AppHeader';
 import { TrumpetArt } from '@/components/Art';
@@ -28,6 +28,15 @@ export function GigsList() {
   const gigs = useGigList();
   const band = useBand();
   const newGig = useNewGigSheet();
+  // Home-screen shortcut "New order" opens /?new=1: swap it for the sheet (Back then closes it).
+  const [params] = useSearchParams();
+  const navigate_ = useNavigate();
+  useEffect(() => {
+    if (params.get('new') !== '1') return;
+    // Two steps: plain list underneath, sheet on top, so closing the sheet lands on the list (not out of the app).
+    navigate_('/', { replace: true });
+    navigate_('/', { state: { sheets: ['new-gig'] } });
+  }, [params, navigate_]);
   const dues = useDues();
   const [status, setStatus] = useState<StatusFilter>('all');
   const [period, setPeriod] = useState<PeriodFilter>('all');

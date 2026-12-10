@@ -452,7 +452,7 @@ export const en = {
   'ex.statementTitle': 'Statement for {name}',
 
   'in.cta': 'Install the app',
-  'in.ctaBody': 'Full screen, faster, works without signal.',
+  'in.ctaBody': "Full screen without the address bar, faster, works without signal.",
   'in.iosTitle': 'Add to Home Screen',
   'in.ios1': 'Tap the Share button in Safari’s toolbar.',
   'in.ios2': 'Scroll and tap “Add to Home Screen”.',
@@ -720,6 +720,10 @@ export const en = {
   'err.SIGNUPS_OFF': "New accounts are switched off in Supabase. Turn on email sign-ups (see SETUP.md).",
   'auth.firstTimeShort': "First time? Set up password",
   'err.EMAIL_PROVIDER_OFF': "Email sign-in is switched off in Supabase. Turn on Authentication → Sign In / Providers → Email (see SETUP.md 4b).",
+  'in.androidTitle': "Install on your phone",
+  'in.android1': "Tap the ⋮ menu at the top right of the browser.",
+  'in.android2': "Tap “Install app” or “Add to Home screen”.",
+  'in.android3': "Open Koli Raja from your home screen: it runs full screen, without the address bar.",
 } as const;
 
 export type StringKey = keyof typeof en;
@@ -1176,7 +1180,7 @@ export const mr: Record<StringKey, string> = {
   'ex.statementTitle': '{name} यांचा हिशोब',
 
   'in.cta': 'ॲप इंस्टॉल करा',
-  'in.ctaBody': 'पूर्ण स्क्रीन, वेगवान, नेटवर्कशिवाय चालते.',
+  'in.ctaBody': "ॲड्रेस बार शिवाय पूर्ण स्क्रीन, जलद, नेटवर्क नसतानाही चालते.",
   'in.iosTitle': 'होम स्क्रीनवर जोडा',
   'in.ios1': 'Safari च्या खालच्या पट्टीतील शेअर बटण दाबा.',
   'in.ios2': 'खाली सरकवून “Add to Home Screen” दाबा.',
@@ -1444,4 +1448,8 @@ export const mr: Record<StringKey, string> = {
   'err.SIGNUPS_OFF': "Supabase मध्ये नवीन खाती बंद आहेत. ईमेल साइन-अप चालू करा (SETUP.md पहा).",
   'auth.firstTimeShort': "पहिल्यांदा? पासवर्ड तयार करा",
   'err.EMAIL_PROVIDER_OFF': "Supabase मध्ये ईमेल साइन-इन बंद आहे. Authentication → Sign In / Providers → Email चालू करा (SETUP.md 4b पहा).",
+  'in.androidTitle': "फोनवर ॲप इन्स्टॉल करा",
+  'in.android1': "ब्राउझरच्या वर उजवीकडील ⋮ मेनू दाबा.",
+  'in.android2': "“Install app” किंवा “Add to Home screen” दाबा.",
+  'in.android3': "होम स्क्रीनवरून कोळी राजा उघडा: ॲड्रेस बार शिवाय पूर्ण स्क्रीनवर चालेल.",
 };

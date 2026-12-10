@@ -120,6 +120,14 @@
   button, a, [role="button"], label, summary {
     touch-action: manipulation;
   }
+  /* App feel: holding a button, tab or picture never pops the browser's copy / save-image / open-link menu,
+     and a quick double tap never selects a label. Text the user may want (names, amounts, inputs) stays selectable. */
+  button, a, [role="button"], [role="tab"], label, summary, nav, img, svg {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  img { -webkit-user-drag: none; }
   /* Anti iOS auto-zoom: nothing a user can type into is ever below 16px. */
   input, select, textarea {
     font-size: max(16px, 1em);
@@ -154,6 +162,8 @@
     padding-right: max(env(safe-area-inset-right), 16px);
   }
   .scroll-contain { overscroll-behavior: contain; }
+  /* Signed in: no pull-to-refresh, no rubber-band at the page edges (see lib/no-pull-refresh.ts). */
+  html.no-ptr, html.no-ptr body { overscroll-behavior: none; }
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
   .skeleton {

@@ -4,11 +4,12 @@ import { MotionConfig, motion } from 'motion/react';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
 import { LanguageSync } from '@/auth/LanguageSync';
+import { useNoPullToRefresh } from '@/lib/no-pull-refresh';
 import { ConfigErrorScreen, NotAuthorisedScreen, SetPasswordScreen, SignInScreen, SplashScreen } from '@/auth/SignIn';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { Sidebar, TabBar } from '@/components/TabBar';
 import { UpdateBanner } from '@/components/UpdateBanner';
-import { IosInstallSheet } from '@/components/InstallPrompt';
+import { AndroidInstallSheet, IosInstallSheet } from '@/components/InstallPrompt';
 import { ToastProvider } from '@/components/ui/toast';
 import { useBand, useSyncStatus } from '@/data/hooks';
 import { I18nProvider, useI18n } from '@/i18n';
@@ -90,6 +91,7 @@ function LegacyMemberRedirect() {
 }
 
 function ReadyApp() {
+  useNoPullToRefresh();
   const band = useBand();
   if (band === undefined) return <SplashScreen />;
   if (band === null) return <FirstSync />;
@@ -115,6 +117,7 @@ function ReadyApp() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <IosInstallSheet />
+      <AndroidInstallSheet />
     </>
   );
 }

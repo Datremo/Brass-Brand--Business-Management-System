@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { haptic } from '@/lib/haptics';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 
@@ -18,6 +19,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback<ToastApi['show']>((message, opts) => {
     window.clearTimeout(timer.current);
     const id = ++seq.current;
+    // Feel the outcome, not just see it: a double tap for done, a rougher buzz for a failure.
+    if (opts?.tone === 'success') haptic.success();
+    else if (opts?.tone === 'error') haptic.error();
     setToast({ id, message, tone: opts?.tone ?? 'info', actionLabel: opts?.actionLabel, onAction: opts?.onAction });
     timer.current = window.setTimeout(() => setToast((t) => (t?.id === id ? null : t)), opts?.ms ?? (opts?.onAction ? 5000 : 2600));
   }, []);
