@@ -1,97 +1,112 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { ChevronRight, Copy, HandCoins, MapPin, PartyPopper, Plus, Users } from 'lucide-react';
-import { AppHeader } from '@/components/AppHeader';
+import { AlertCircle, ArrowRight, CalendarDays, ChevronDown, CircleCheck, MapPin, MoreHorizontal, PartyPopper, Plus, Users, Wallet } from 'lucide-react';
+import { motion } from 'motion/react';
 import { TrumpetArt } from '@/components/Art';
 import { InstallCard } from '@/components/InstallPrompt';
+import { BrandBar, PageHero } from '@/components/PageTop';
 import { Button } from '@/components/ui/button';
-import { Card, Chip, EmptyState, Pill, Skeleton } from '@/components/ui/controls';
-import { useToast } from '@/components/ui/toast';
+import { EmptyState, Pill, Skeleton } from '@/components/ui/controls';
 import { useBand, useCeremonies, useGigList, type GigListItem } from '@/data/hooks';
-import { duplicateGig } from '@/data/repo';
 import { useI18n } from '@/i18n';
-import { errorKey } from '@/lib/errors';
+import { tick } from '@/lib/haptics';
 import { formatRupees } from '@/lib/money';
 import { inPeriod, monthOf, seasonOf, type Period } from '@/lib/season';
-import { todayISO } from '@/lib/utils';
-import { ceremonyLabel, gigHeadline, gigStatus, gigSubline } from './gig-ui';
+import { cn, todayISO } from '@/lib/utils';
+import { ceremonyLabel, DateTile, gigHeadline, gigStatus, gigSubline } from './gig-ui';
 import { NewGigSheet, useNewGigSheet } from './NewGigSheet';
-import { PAY_LABEL, PAY_TONE } from '@/features/payments/PaymentsScreen';
+import { OrderMenuSheet, useOrderMenu } from './OrderMenu';
 import { useDues, type Dues, type GigDues } from '@/features/payments/use-dues';
 
-type StatusFilter = 'all' | 'open' | 'finalized';
+type StatusFilter = 'all' | 'open' | 'finalized' | 'cancelled';
 type PeriodFilter = 'all' | 'month' | 'season';
 
+const isOpen = (g: GigListItem) => g.gig.status === 'draft' || g.gig.status === 'reopened';
+
 export function GigsList() {
-  const i18n = useI18n();
-  const { t } = i18n;
+  const { t } = useI18n();
   const gigs = useGigList();
   const band = useBand();
   const newGig = useNewGigSheet();
   // Home-screen shortcut "New order" opens /?new=1: swap it for the sheet (Back then closes it).
   const [params] = useSearchParams();
-  const navigate_ = useNavigate();
+  const navigate = useNavigate();
   useEffect(() => {
     if (params.get('new') !== '1') return;
     // Two steps: plain list underneath, sheet on top, so closing the sheet lands on the list (not out of the app).
-    navigate_('/', { replace: true });
-    navigate_('/', { state: { sheets: ['new-gig'] } });
-  }, [params, navigate_]);
+    navigate('/', { replace: true });
+    navigate('/', { state: { sheets: ['new-gig'] } });
+  }, [params, navigate]);
   const dues = useDues();
   const [status, setStatus] = useState<StatusFilter>('all');
   const [period, setPeriod] = useState<PeriodFilter>('all');
 
-  const filtered = useMemo(() => {
+  const inRange = useMemo(() => {
     if (!gigs) return undefined;
     const today = todayISO();
     const p: Period | null = period === 'month' ? monthOf(today) : period === 'season' ? seasonOf(today, band?.season_start_month ?? 11) : null;
-    return gigs.filter((g) => {
-      if (!inPeriod(g.gig.gig_date, p)) return false;
-      if (status === 'open') return g.gig.status === 'draft' || g.gig.status === 'reopened';
-      if (status === 'finalized') return g.gig.status === 'finalized';
-      return true;
-    });
-  }, [gigs, status, period, band?.season_start_month]);
+    return gigs.filter((g) => inPeriod(g.gig.gig_date, p));
+  }, [gigs, period, band?.season_start_month]);
+
+  const counts = useMemo(
+    () => ({
+      all: inRange?.filter((g) => g.gig.status !== 'cancelled').length ?? 0,
+      open: inRange?.filter(isOpen).length ?? 0,
+      finalized: inRange?.filter((g) => g.gig.status === 'finalized').length ?? 0,
+      cancelled: inRange?.filter((g) => g.gig.status === 'cancelled').length ?? 0,
+    }),
+    [inRange],
+  );
+
+  const filtered = useMemo(
+    () =>
+      inRange?.filter((g) => {
+        if (status === 'open') return isOpen(g);
+        if (status === 'finalized') return g.gig.status === 'finalized';
+        if (status === 'cancelled') return g.gig.status === 'cancelled';
+        // "All" = the live list: cancelled orders sit under their own filter.
+        return g.gig.status !== 'cancelled';
+      }),
+    [inRange, status],
+  );
+
+  const create = (
+    <button
+      type="button"
+      onClick={() => newGig.open()}
+      aria-label={t('gigs.create')}
+      className="press flex h-11 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#2c4690] to-primary-ink pl-3 pr-4 text-[14.5px] font-semibold text-white shadow-[0_6px_16px_rgb(24_40_90/0.3),inset_0_1px_0_rgb(255_255_255/0.18)] lg:h-12 lg:pl-4 lg:pr-5 lg:text-[15.5px]"
+    >
+      <Plus className="h-5 w-5" strokeWidth={2.4} />
+      <span className="whitespace-nowrap">{t('gigs.create')}</span>
+    </button>
+  );
 
   return (
     <>
-      <AppHeader
-        large
-        title={t('gigs.title')}
-        right={
-          <button
-            type="button"
-            aria-label={t('gigs.new')}
-            onClick={() => newGig.open()}
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-white shadow-[0_4px_12px_rgb(36_59_120/0.3)] active:scale-95"
-          >
-            <Plus className="h-5 w-5" strokeWidth={2.5} />
-          </button>
-        }
-      />
-      <main className="px-safe mx-auto max-w-[640px] lg:max-w-none lg:px-8">
+      <BrandBar />
+      <PageHero title={t('gigs.title')} subtitle={t('gigs.subtitle')} action={create} />
+
+      <main className="px-safe pb-6 lg:px-8">
         {gigs && gigs.length > 0 ? (
-          <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 pt-3">
-            {(['all', 'open', 'finalized'] as const).map((s) => (
-              <Chip key={s} selected={status === s} tone="neutral" onClick={() => setStatus(s)}>
-                {t(`gigs.filter.${s}`)}
-              </Chip>
-            ))}
-            <span className="mx-1 w-px shrink-0 self-stretch bg-hairline-strong" />
-            {(['month', 'season'] as const).map((p) => (
-              <Chip key={p} selected={period === p} onClick={() => setPeriod(period === p ? 'all' : p)}>
-                {t(`gigs.filter.${p}`)}
-              </Chip>
-            ))}
+          <div className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 pt-3 lg:mx-0 lg:px-0">
+            {(['all', 'open', 'finalized', 'cancelled'] as const)
+              .filter((s) => s !== 'cancelled' || counts.cancelled > 0 || status === 'cancelled')
+              .map((s) => (
+                <FilterChip key={s} selected={status === s} count={s === 'all' ? undefined : counts[s]} onClick={() => setStatus(s)}>
+                  {t(`gigs.filter.${s}`)}
+                </FilterChip>
+              ))}
+            <PeriodPicker value={period} onChange={setPeriod} />
           </div>
         ) : null}
 
         {dues && dues.gigs.length > 0 ? <PaymentsBanner dues={dues} /> : null}
 
         {filtered === undefined ? (
-          <div className="space-y-3 pt-4">
+          <div className="grid gap-3 pt-4 lg:grid-cols-2 2xl:grid-cols-3">
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-[104px] rounded-[18px]" />
+              <Skeleton key={i} className="h-[92px] rounded-[18px]" />
             ))}
           </div>
         ) : gigs!.length === 0 ? (
@@ -103,7 +118,7 @@ export function GigsList() {
               action={
                 <Button block size="lg" onClick={() => newGig.open()}>
                   <Plus className="h-5 w-5" />
-                  {t('gigs.new')}
+                  {t('gigs.create')}
                 </Button>
               }
             />
@@ -112,129 +127,210 @@ export function GigsList() {
         ) : filtered.length === 0 ? (
           <p className="py-16 text-center text-[15px] text-muted">{t('gigs.noMatch')}</p>
         ) : (
-          <ul className="space-y-3 pb-4 pt-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4 lg:space-y-0 2xl:grid-cols-3">
-            {filtered.map((item) => (
-              <GigCard key={item.gig.id} item={item} pay={dues?.byGig.get(item.gig.id)} />
+          <ul className="grid gap-2.5 pt-3 lg:grid-cols-2 lg:items-start lg:gap-3 2xl:grid-cols-3">
+            {filtered.map((item, i) => (
+              <OrderCard key={item.gig.id} item={item} pay={dues?.byGig.get(item.gig.id)} index={i} />
             ))}
           </ul>
         )}
       </main>
       <NewGigSheet />
+      <OrderMenuSheet />
     </>
   );
 }
 
-/** Top of the Gigs list: how much is still owed, one tap to the Payments page. */
-function PaymentsBanner({ dues }: { dues: Dues }) {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  const done = dues.totalDuePaise === 0;
+function FilterChip({ selected, count, onClick, children }: { selected: boolean; count?: number; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
-      onClick={() => navigate('/payments')}
-      className={
-        done
-          ? 'press mt-3 flex w-full items-center gap-3 rounded-[18px] border border-present-fg/15 bg-present-bg/70 px-4 py-3 text-left text-present-fg'
-          : 'press glass-dark relative mt-3 flex w-full items-center gap-3 overflow-hidden rounded-[20px] px-4 py-3 text-left text-white'
-      }
-    >
-      {!done ? (
-        <img
-          src="/login/procession.webp"
-          alt=""
-          aria-hidden
-          className="pointer-events-none absolute -bottom-1 right-28 hidden h-[58px] w-auto object-contain opacity-[0.14] min-[520px]:block [filter:brightness(0)_invert(1)]"
-        />
-      ) : null}
-      {done ? <PartyPopper className="h-5 w-5 shrink-0" /> : (
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-[#f3cf86]">
-          <HandCoins className="h-5 w-5" />
-        </span>
+      aria-pressed={selected}
+      onClick={() => {
+        tick(6);
+        onClick();
+      }}
+      className={cn(
+        'press flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-[14.5px] font-semibold',
+        selected ? 'bg-primary-ink text-white shadow-[0_6px_14px_rgb(24_40_90/0.28)]' : 'border border-hairline-strong bg-card text-ink',
       )}
-      <span className="min-w-0 flex-1">
-        <span className="num block text-[15px] font-semibold">{done ? t('pay.bannerDone') : t('pay.banner', { amt: formatRupees(dues.totalDuePaise), n: dues.pendingGigs })}</span>
-        {!done ? <span className="num block text-[13px] text-white/70">{t('pay.summary', { n: dues.members.length, g: dues.pendingGigs })}</span> : null}
-      </span>
-      <span className={done ? 'text-[13px] font-semibold' : 'text-[13px] font-semibold text-[#f3cf86]'}>{t('pay.see')}</span>
-      <ChevronRight className="h-4 w-4 shrink-0" />
+    >
+      {children}
+      {count !== undefined ? (
+        <span className={cn('num min-w-6 rounded-full px-1.5 py-px text-center text-[12.5px] font-bold', selected ? 'bg-white/20 text-white' : 'bg-primary-soft text-primary-ink')}>{count}</span>
+      ) : null}
     </button>
   );
 }
 
-function GigCard({ item, pay }: { item: GigListItem; pay?: GigDues }) {
+/** Date range as a pill with the phone's own picker (native select = big, familiar, accessible). */
+function PeriodPicker({ value, onChange }: { value: PeriodFilter; onChange: (p: PeriodFilter) => void }) {
+  const { t } = useI18n();
+  const label = value === 'all' ? t('gigs.filter.allDates') : t(`gigs.filter.${value}`);
+  return (
+    <label className="press relative ml-auto flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-hairline-strong bg-card pl-3 pr-2.5 text-[14.5px] font-semibold text-ink">
+      <CalendarDays className="h-[18px] w-[18px] text-primary" />
+      <span className="whitespace-nowrap">{label}</span>
+      <ChevronDown className="h-4 w-4 text-muted" />
+      <select
+        aria-label={t('gigs.filter.allDates')}
+        value={value}
+        onChange={(e) => {
+          tick(6);
+          onChange(e.target.value as PeriodFilter);
+        }}
+        className="absolute inset-0 cursor-pointer opacity-0"
+      >
+        <option value="all">{t('gigs.filter.allDates')}</option>
+        <option value="month">{t('gigs.filter.month')}</option>
+        <option value="season">{t('gigs.filter.season')}</option>
+      </select>
+    </label>
+  );
+}
+
+/** How much is still owed across all finished orders; one tap to Payments. */
+function PaymentsBanner({ dues }: { dues: Dues }) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const done = dues.totalDuePaise === 0;
+  if (done) {
+    return (
+      <button type="button" onClick={() => navigate('/payments')} className="press mt-4 flex w-full items-center gap-3 rounded-[20px] border border-present-fg/15 bg-present-bg/70 px-4 py-3.5 text-left text-present-fg">
+        <PartyPopper className="h-5 w-5 shrink-0" />
+        <span className="flex-1 text-[15px] font-semibold">{t('pay.bannerDone')}</span>
+        <ArrowRight className="h-4 w-4" />
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => navigate('/payments')}
+      className="press relative mt-3 flex w-full items-center gap-3 overflow-hidden rounded-[20px] bg-[radial-gradient(120%_140%_at_0%_0%,#2f4a94_0%,#1c2c66_48%,#121c45_100%)] px-3.5 py-3 text-left text-white shadow-[0_10px_24px_rgb(18_28_69/0.24)] lg:gap-4 lg:px-5 lg:py-4"
+    >
+      <img
+        src="/login/trumpet.webp"
+        alt=""
+        aria-hidden
+        className="pointer-events-none absolute -bottom-5 -right-5 h-[96px] w-auto rotate-[-8deg] object-contain opacity-30 [mask-image:linear-gradient(to_left,black_30%,transparent)] lg:h-[120px]"
+      />
+      <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-[#f3cf86] ring-1 ring-white/15 lg:h-12 lg:w-12">
+        <Wallet className="h-5 w-5" />
+      </span>
+      <span className="relative min-w-0 flex-1">
+        <span className="block text-[12.5px] font-medium text-white/75">{t('pay.outstanding')}</span>
+        <span className="num block text-[clamp(21px,6vw,26px)] font-bold leading-tight tracking-[-0.01em]">{formatRupees(dues.totalDuePaise)}</span>
+        <span className="num block text-[12.5px] text-white/70">{t('pay.summary', { n: dues.members.length, g: dues.pendingGigs })}</span>
+      </span>
+      <span className="relative hidden h-10 w-px bg-white/20 min-[420px]:block" />
+      <span className="relative flex shrink-0 items-center gap-1.5 text-[14.5px] font-semibold text-[#f3cf86]">
+        <span className="hidden min-[420px]:inline">{t('pay.see')}</span>
+        <ArrowRight className="h-5 w-5" />
+      </span>
+    </button>
+  );
+}
+
+function OrderCard({ item, pay, index }: { item: GigListItem; pay?: GigDues; index: number }) {
   const i18n = useI18n();
   const { t, formatDate } = i18n;
   const navigate = useNavigate();
-  const toast = useToast();
+  const menu = useOrderMenu();
   const ceremonies = useCeremonies(true);
   const { gig } = item;
-  const total = gig.attendance_mode === 'direct' ? 1 : item.sessionCount;
+  const direct = gig.attendance_mode === 'direct';
+  const total = direct ? 1 : item.sessionCount;
   const st = gigStatus(gig, t, { done: item.sessionsDone, total });
-  const day = new Date(`${gig.gig_date}T00:00:00`);
   const route = gigHeadline(gig);
   const sub = gigSubline(gig);
   const cer = ceremonyLabel(gig, ceremonies, i18n);
-  const dim = gig.status === 'cancelled';
+  const cancelled = gig.status === 'cancelled';
+  const open = gig.status === 'draft' || gig.status === 'reopened';
+  const showPay = !!pay && pay.status !== 'none';
+  const progress = open && !direct && item.sessionCount > 0 ? item.sessionsDone / item.sessionCount : null;
 
   return (
-    <Card as="li" className={dim ? 'opacity-70' : undefined}>
-      <div className="flex">
-        <button type="button" onClick={() => navigate(`/gigs/${gig.id}`)} className="flex min-w-0 flex-1 items-stretch gap-3.5 p-3.5 text-left">
-          <div className="flex w-14 shrink-0 flex-col items-center justify-center rounded-[14px] bg-primary-soft py-2 text-primary-ink">
-            <span className="num text-[22px] font-bold leading-none">{day.getDate()}</span>
-            <span className="mt-1 text-[12px] font-semibold">{formatDate(gig.gig_date, { month: 'short' })}</span>
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <p className={`deva break-words leading-snug text-[16px] font-semibold ${route ? 'text-ink' : 'text-muted'}`}>
-                {route ?? t('gigs.noRoute')}
-              </p>
-              <Pill tone={st.tone} className="h-6 text-[12px]">
-                {st.label}
-              </Pill>
-            </div>
-            {sub ? <p className="deva mt-0.5 break-words leading-snug text-[14px] text-ink/80">{sub}</p> : null}
-            {cer ? <p className="deva mt-0.5 break-words leading-snug text-[14px] text-muted-strong">{cer}</p> : null}
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted">
-              <span className="num inline-flex items-center gap-1">
-                <Users className="h-3.5 w-3.5" />
-                {item.seatCount}
-              </span>
-              <span className="num inline-flex items-center gap-1">
-                <MapPin className="h-3.5 w-3.5" />
-                {gig.attendance_mode === 'direct' ? t('gigs.directMode') : t('gigs.sessions', { n: item.sessionCount })}
-              </span>
-              {pay && pay.status !== 'none' ? (
-                <Pill tone={PAY_TONE[pay.status]} className="h-6 text-[11.5px]">
-                  {t(PAY_LABEL[pay.status])}
-                  {pay.duePaise > 0 ? <span className="num ml-1">· {formatRupees(pay.duePaise)}</span> : null}
-                </Pill>
-              ) : null}
+    <motion.li
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ type: 'spring', stiffness: 340, damping: 32, delay: Math.min(index, 6) * 0.025 }}
+      className={cn('relative overflow-hidden rounded-[18px] border border-hairline bg-card shadow-[0_1px_2px_rgb(20_32_66/0.04),0_6px_18px_rgb(20_32_66/0.05)]', cancelled && 'opacity-70')}
+    >
+      <button type="button" onClick={() => navigate(`/gigs/${gig.id}`)} className="flex w-full items-stretch gap-3 p-3 pr-2.5 text-left">
+        <DateTile iso={gig.gig_date} formatDate={formatDate} />
+        <span className="min-w-0 flex-1">
+          {/* Line 1: what + status (⋯ sits over the right edge) */}
+          <span className="flex items-start gap-2 pr-9">
+            <span className={cn('deva min-w-0 flex-1 truncate text-[16px] font-bold leading-snug', route ? 'text-ink' : 'text-muted')}>{route ?? t('gigs.noRoute')}</span>
+            <Pill tone={st.tone} className="h-6 px-2 text-[11.5px]">
+              {gig.status === 'finalized' ? <CircleCheck className="h-3 w-3" /> : null}
+              {st.label}
+            </Pill>
+          </span>
+          {/* Line 2: route under a title, else the ceremonies */}
+          {sub || cer || showPay ? (
+            <span className="mt-0.5 flex items-center gap-2">
+              <span className="deva min-w-0 flex-1 truncate text-[13.5px] leading-snug text-muted-strong">{[sub, cer].filter(Boolean).join(' · ')}</span>
+              {showPay ? <PayChip pay={pay!} /> : null}
+            </span>
+          ) : null}
+          {/* Line 3: people · sessions · money */}
+          <span className="mt-1.5 flex items-center gap-x-2.5 text-[13px] text-muted-strong">
+            <span className="num inline-flex shrink-0 items-center gap-1">
+              <Users className="h-3.5 w-3.5 text-muted" />
+              {item.seatCount}
+            </span>
+            <span className="num inline-flex shrink-0 items-center gap-1">
+              <MapPin className="h-3.5 w-3.5 text-muted" />
+              {direct ? t('gigs.directMode') : item.sessionCount === 1 ? t('gigs.session1') : t('gigs.sessions', { n: item.sessionCount })}
+            </span>
+            <span className="ml-auto flex min-w-0 items-center gap-2">
               {item.netPaise !== 0 ? (
-                <span className="num ml-auto font-semibold text-ink">
-                  {t('gigs.net')} {formatRupees(item.netPaise)}
+                <span className="num shrink-0 whitespace-nowrap text-[13px] text-muted">
+                  {t('gigs.net')} <span className="text-[14.5px] font-bold text-ink">{formatRupees(item.netPaise)}</span>
                 </span>
               ) : null}
-            </div>
-          </div>
-        </button>
-        <button
-          type="button"
-          aria-label={t('gigs.duplicate')}
-          onClick={async () => {
-            try {
-              const id = await duplicateGig(gig.id);
-              toast.show(t('gigs.duplicated'), { tone: 'success', actionLabel: t('action.edit'), onAction: () => navigate(`/gigs/${id}`) });
-            } catch (e) {
-              toast.show(t(errorKey(e)), { tone: 'error' });
-            }
-          }}
-          className="flex w-12 shrink-0 items-center justify-center border-l border-hairline text-muted active:bg-fill"
-        >
-          <Copy className="h-[18px] w-[18px]" />
-        </button>
-      </div>
-    </Card>
+            </span>
+          </span>
+          {progress !== null ? (
+            <span className="mt-2 block h-1 overflow-hidden rounded-full bg-fill" aria-hidden>
+              <motion.span className="block h-full rounded-full bg-gradient-to-r from-primary to-brass" initial={{ width: 0 }} animate={{ width: `${Math.round(progress * 100)}%` }} transition={{ type: 'spring', stiffness: 140, damping: 24 }} />
+            </span>
+          ) : null}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        aria-label={t('gigs.more')}
+        onClick={() => {
+          tick(6);
+          menu.open({ id: gig.id });
+        }}
+        className="press absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full text-muted-strong hover:bg-fill"
+      >
+        <MoreHorizontal className="h-5 w-5" />
+      </button>
+    </motion.li>
+  );
+}
+
+/** Payment state in one compact chip: Unpaid ₹x · Still to pay ₹x · Paid. */
+function PayChip({ pay }: { pay: GigDues }) {
+  const { t } = useI18n();
+  if (pay.status === 'paid') {
+    return (
+      <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-present-bg px-2 text-[12px] font-semibold text-present-fg">
+        <CircleCheck className="h-3.5 w-3.5" />
+        {t('gigs.paidAll')}
+      </span>
+    );
+  }
+  const partial = pay.status === 'partial';
+  return (
+    <span title={t(partial ? 'gigs.partLeft' : 'gigs.unpaidAmount')} className={cn('num inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[12px] font-semibold', partial ? 'bg-owes-bg text-owes-fg' : 'bg-cancelled-bg text-cancelled-fg')}>
+      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+      <span className="whitespace-nowrap">{t('gigs.dueShort')} {formatRupees(pay.duePaise)}</span>
+    </span>
   );
 }
