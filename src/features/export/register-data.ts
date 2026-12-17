@@ -1,24 +1,19 @@
 /** Pure: gig bundle + payroll → the rows printed on the A4 Marathi register (paper-sheet order). */
-import { currentAttendance, statusOf, type GigBundle } from '@/data/gig-model';
+import type { GigBundle } from '@/data/gig-model';
 import type { CeremonyType, Instrument, Member } from '@/data/types';
-import { formatRupees } from '@/lib/money';
-import { formatAttendance, type PayrollResult } from '@/lib/payroll';
+import { formatPercent, type PayrollResult } from '@/lib/payroll';
 import { REGISTER_LABELS, resolvePrefs, type RegisterLabels, type RegisterPrefs } from './register-labels';
-
-export type Mark = 'present' | 'absent' | 'cancelled' | 'unmarked';
 
 export interface RegisterRow {
   kind: 'member' | 'band';
-  sr: number;
+  /** null for the बँड फंड row, which has no register number */
+  sr: number | null;
   instrument: string;
   name: string;
   /** replacement note, e.g. "राहुल ऐवजी" */
   note: string | null;
-  marks: Mark[];
   attendance: string;
   amountPaise: number | null;
-  flat: boolean;
-  locked: boolean;
   guest: boolean;
 }
 
@@ -32,8 +27,6 @@ export interface RegisterData {
   routeFrom: string;
   routeTo: string;
   ceremonies: { label: string; checked: boolean }[];
-  sessions: { label: string; weight: number }[];
-  showMarks: boolean;
   rows: RegisterRow[];
   totals: {
     totalCall: number;
@@ -45,13 +38,12 @@ export interface RegisterData {
     deductions: number;
     net: number;
     musicians: number;
-    bandFund: number;
+    /** Band 1 + Band 2 + बँड फंड */
+    bandTotal: number;
   } | null;
   status: 'draft' | 'finalized' | 'reopened' | 'cancelled';
   revision: number;
-  splitMode: 'pool_split' | 'fixed_per_head';
   roundingUnitPaise: number;
-  customWeights: boolean;
 }
 
 export function buildRegister(args: {
@@ -65,8 +57,7 @@ export function buildRegister(args: {
   prefs?: Partial<RegisterPrefs> | null;
 }): RegisterData {
   const { bundle, payroll, members, instruments, ceremonies } = args;
-  const { gig, sessions, seats } = bundle;
-  const cells = currentAttendance(bundle.logs);
+  const { gig, seats } = bundle;
   const lines = new Map((payroll?.lines ?? []).map((l) => [l.seatId, l]));
   const prefs = resolvePrefs(args.prefs);
   const L = REGISTER_LABELS[prefs.headings];
@@ -94,16 +85,13 @@ export function buildRegister(args: {
         : (s.instrument_name_snapshot ?? (s.instrument_id ? (instName.get(s.instrument_id) ?? '') : '')),
       name: m?.nickname ? `${seatName(s)} (${m.nickname})` : seatName(s),
       note: original ? L.insteadOf(seatName(original)) : null,
-      marks: gig.attendance_mode === 'sessions' ? sessions.map((sess) => statusOf(cells, sess.id, s.id)) : [],
-      attendance: line ? (line.kind === 'flat_fee' ? L.fixed : formatAttendance(line.attendanceNum, line.attendanceDen)) : '',
+      attendance: line?.marked ? formatPercent(line.percentBp) : '',
       amountPaise: hasMoney && line ? line.amountPaise : null,
-      flat: line?.kind === 'flat_fee',
-      locked: line?.kind === 'locked',
       guest: m?.member_type === 'guest',
     };
   });
   // Paper order: core by Sr. No., replacements right after the seat they cover, guests at the end.
-  const core = memberRows.filter((r, i) => !r.guest && !seats[i]!.replaces_assignment_id).sort((a, b) => a.sr - b.sr);
+  const core = memberRows.filter((r, i) => !r.guest && !seats[i]!.replaces_assignment_id).sort((a, b) => (a.sr ?? 0) - (b.sr ?? 0));
   const ordered: RegisterRow[] = [];
   const placed = new Set<RegisterRow>();
   const addWithReplacements = (row: RegisterRow) => {
@@ -115,23 +103,14 @@ export function buildRegister(args: {
     });
   };
   core.forEach(addWithReplacements);
-  // बँड rows: one per band share; with no band cut, a single "leftover" row if rounding left anything.
-  const bandAmounts = hasMoney ? payroll!.bandRowsPaise : Array.from({ length: gig.band_share_count }, () => null);
-  const leftover = hasMoney ? payroll!.roundingRemainderPaise + payroll!.unclaimedPaise : 0;
-  const bandRows: RegisterRow[] = (gig.band_share_count === 0 && !(hasMoney && payroll!.bandFundPaise !== 0) ? [] : bandAmounts).map((amt, i) => ({
-    kind: 'band',
-    sr: 30 + i,
-    instrument: '',
-    name: gig.band_share_count === 0 ? L.leftover : L.bandShare(i + 1),
-    note: gig.band_share_count > 0 && i === 0 && leftover > 0 ? L.inclLeftover(formatRupees(leftover)) : null,
-    marks: [],
-    attendance: '',
-    amountPaise: amt,
-    flat: false,
-    locked: false,
-    guest: false,
-  }));
-  const rest = memberRows.filter((r) => !placed.has(r)).sort((a, b) => a.sr - b.sr);
+  // बँड 1 (row 30) and बँड 2 (row 31): one full share each, always; then the बँड फंड (leftovers).
+  const band = (sr: number | null, name: string, attendance: string, amt: number | null): RegisterRow => ({ kind: 'band', sr, instrument: '', name, note: null, attendance, amountPaise: amt, guest: false });
+  const bandRows: RegisterRow[] = [
+    band(30, L.bandShare(1), '100%', hasMoney ? payroll!.band1Paise : null),
+    band(31, L.bandShare(2), '100%', hasMoney ? payroll!.band2Paise : null),
+    band(null, L.bandFund, '', hasMoney ? payroll!.bandFundPaise : null),
+  ];
+  const rest = memberRows.filter((r) => !placed.has(r)).sort((a, b) => (a.sr ?? 0) - (b.sr ?? 0));
 
   const f = bundle.financials;
   return {
@@ -143,8 +122,6 @@ export function buildRegister(args: {
     routeFrom: gig.route_from ?? '',
     routeTo: gig.route_to ?? '',
     ceremonies: ceremonies.filter((c) => !c.archived_at || gig.ceremony_type_ids.includes(c.id)).map((c) => ({ label: en('ceremonies') && c.label_en ? c.label_en : c.label_mr, checked: gig.ceremony_type_ids.includes(c.id) })),
-    sessions: sessions.map((s) => ({ label: en('ceremonies') && s.label_en ? s.label_en : s.label_mr, weight: gig.weight_mode === 'custom' ? s.weight : 1 })),
-    showMarks: gig.attendance_mode === 'sessions' && sessions.length > 0 && sessions.length <= 6,
     rows: [...ordered, ...bandRows, ...rest],
     totals:
       f && payroll
@@ -157,14 +134,12 @@ export function buildRegister(args: {
             inflow: payroll.inflowPaise,
             deductions: payroll.expensesPaise,
             net: payroll.netPoolPaise,
-            musicians: payroll.memberPayoutsPaise, // all member lines: pool + flat fees + locked
-            bandFund: payroll.bandFundPaise,
+            musicians: payroll.memberPayoutsPaise,
+            bandTotal: payroll.bandTotalPaise,
           }
         : null,
     status: gig.status,
     revision: gig.revision,
-    splitMode: gig.split_mode,
     roundingUnitPaise: gig.rounding_unit_paise,
-    customWeights: gig.weight_mode === 'custom',
   };
 }

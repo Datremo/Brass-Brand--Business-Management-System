@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { AlertCircle, ArrowRight, CalendarDays, ChevronDown, CircleCheck, MapPin, MoreHorizontal, PartyPopper, Plus, Users, Wallet, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, CalendarDays, ChevronDown, CircleCheck, Percent, MoreHorizontal, PartyPopper, Plus, Users, Wallet, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { TrumpetArt } from '@/components/Art';
 import { InstallCard } from '@/components/InstallPrompt';
@@ -301,16 +301,14 @@ function OrderCard({ item, pay, index }: { item: GigListItem; pay?: GigDues; ind
   const menu = useOrderMenu();
   const ceremonies = useCeremonies(true);
   const { gig } = item;
-  const direct = gig.attendance_mode === 'direct';
-  const total = direct ? 1 : item.sessionCount;
-  const st = gigStatus(gig, t, { done: item.sessionsDone, total });
+  const st = gigStatus(gig, t, { done: item.marked, total: item.seatCount });
   const route = gigHeadline(gig);
   const sub = gigSubline(gig);
   const cer = ceremonyLabel(gig, ceremonies, i18n);
   const cancelled = gig.status === 'cancelled';
   const open = gig.status === 'draft' || gig.status === 'reopened';
   const showPay = !!pay && pay.status !== 'none';
-  const progress = open && !direct && item.sessionCount > 0 ? item.sessionsDone / item.sessionCount : null;
+  const progress = open && item.seatCount > 0 ? item.marked / item.seatCount : null;
 
   return (
     <motion.li
@@ -337,15 +335,15 @@ function OrderCard({ item, pay, index }: { item: GigListItem; pay?: GigDues; ind
               {showPay ? <PayChip pay={pay!} /> : null}
             </span>
           ) : null}
-          {/* Line 3: people · sessions · money */}
+          {/* Line 3: people · marked · money */}
           <span className="mt-1.5 flex items-center gap-x-2.5 text-[13px] text-muted-strong">
             <span className="num inline-flex shrink-0 items-center gap-1">
               <Users className="h-3.5 w-3.5 text-muted" />
               {item.seatCount}
             </span>
             <span className="num inline-flex shrink-0 items-center gap-1">
-              <MapPin className="h-3.5 w-3.5 text-muted" />
-              {direct ? t('gigs.directMode') : item.sessionCount === 1 ? t('gigs.session1') : t('gigs.sessions', { n: item.sessionCount })}
+              <Percent className="h-3.5 w-3.5 text-muted" />
+              {item.marked}/{item.seatCount}
             </span>
             <span className="ml-auto flex min-w-0 items-center gap-2">
               {item.netPaise !== 0 ? (

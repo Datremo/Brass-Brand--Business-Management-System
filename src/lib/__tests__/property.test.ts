@@ -1,140 +1,95 @@
-/** Property tests over thousands of random gigs. */
+/** Property tests over thousands of random orders. */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { assertBalanced, computePayroll, type AttendanceStatus, type PayrollInput, type PayrollSeat } from '../payroll';
+import { assertBalanced, BP_FULL, computePayroll, PERCENT_STEPS, type PayrollInput } from '../payroll';
 import { balancesByMember, planFinalizePostings, type LedgerEntry } from '../ledger';
 import { floorDiv, weightToMilli } from '../rounding';
 
-const statusArb = fc.constantFrom<AttendanceStatus>('present', 'present', 'present', 'absent', 'cancelled');
-
-const gigArb = fc
+const orderArb = fc
   .record({
-    sessionWeights: fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 1, maxLength: 5 }),
-    seatCount: fc.integer({ min: 1, max: 35 }),
-    band: fc.integer({ min: 0, max: 3 }),
+    pcts: fc.array(fc.constantFrom(...PERCENT_STEPS, 10_000, 10_000), { minLength: 0, maxLength: 40 }),
     rounding: fc.constantFrom(100, 1000),
-    split: fc.constantFrom<'pool_split' | 'fixed_per_head'>('pool_split', 'fixed_per_head'),
     call: fc.integer({ min: 0, max: 20_000_000 }),
     tips: fc.integer({ min: 0, max: 2_000_000 }),
     bus: fc.integer({ min: 0, max: 300_000 }),
     other: fc.integer({ min: 0, max: 200_000 }),
-    seed: fc.array(fc.tuple(statusArb, statusArb, statusArb, statusArb, statusArb), { minLength: 35, maxLength: 35 }),
-    weights: fc.array(fc.constantFrom(500, 1000, 1000, 1000, 1250, 1500), { minLength: 35, maxLength: 35 }),
-    flat: fc.array(fc.option(fc.integer({ min: 0, max: 100_000 }), { freq: 6 }), { minLength: 35, maxLength: 35 }),
   })
-  .map((g): PayrollInput => {
-    const sessions = g.sessionWeights.map((w, i) => ({ id: `s${i}`, weight: w }));
-    const seats: PayrollSeat[] = Array.from({ length: g.seatCount }, (_, i) => {
-      const attendance: Record<string, AttendanceStatus> = {};
-      sessions.forEach((s, j) => (attendance[s.id] = g.seed[i]![j]!));
-      const fee = g.flat[i];
-      return {
-        id: `seat${i}`,
-        memberId: `m${i}`,
-        shareWeightMilli: g.weights[i]!,
-        payMode: fee != null ? 'flat_fee' : 'pool_share',
-        flatFeePaise: fee ?? null,
-        attendance,
-      };
-    });
-    return {
-      mode: 'sessions',
-      sessions,
-      seats,
-      bandShareCount: g.band,
+  .filter((g) => g.call + g.tips >= g.bus + g.other)
+  .map(
+    (g): PayrollInput => ({
+      seats: g.pcts.map((bp, i) => ({ id: `seat${i}`, memberId: `m${i}`, percentBp: bp })),
       roundingUnitPaise: g.rounding,
-      splitMode: g.split,
       money: { totalCallPaise: g.call, tipsOtherPaise: g.tips, busFarePaise: g.bus, otherExpensePaise: g.other },
-    };
-  });
+    }),
+  );
 
 describe('payroll properties', () => {
-  it('conservation: Σ lines + बँड fund = net pool, and payouts + बँड + expenses = inflow — always', () => {
+  it('conservation: Σ musicians + बँड 1 + बँड 2 + बँड फंड = net pool, and + expenses = inflow — always', () => {
     fc.assert(
-      fc.property(gigArb, (input) => {
+      fc.property(orderArb, (input) => {
         const res = computePayroll(input);
-        assertBalanced(res);
-      }),
-      { numRuns: 3000 },
-    );
-  });
-
-  it('when finalizable: every line ≥ 0 and the बँड fund ≥ its exact share', () => {
-    fc.assert(
-      fc.property(gigArb, (input) => {
-        const res = computePayroll(input);
-        if (!res.canFinalize) return;
-        expect(res.lines.every((l) => l.amountPaise >= 0)).toBe(true);
-        expect(res.bandFundPaise).toBeGreaterThanOrEqual(res.bandSharesPaise);
-        expect(res.roundingRemainderPaise).toBeGreaterThanOrEqual(0);
-      }),
-      { numRuns: 3000 },
-    );
-  });
-
-  it('rounding bound: exact − r < pay ≤ exact, and pay is a multiple of r', () => {
-    fc.assert(
-      fc.property(gigArb, (input) => {
-        const res = computePayroll(input);
-        const r = BigInt(input.roundingUnitPaise);
-        for (const l of res.lines) {
-          if (l.kind !== 'pool' || l.exactDen === 0n || l.exactNum === 0n) continue;
-          const pay = BigInt(l.amountPaise);
-          expect(pay * l.exactDen <= l.exactNum).toBe(true);
-          expect((pay + r) * l.exactDen > l.exactNum).toBe(true);
-          expect(pay % r).toBe(0n);
-        }
+        expect(() => assertBalanced(res)).not.toThrow();
+        expect(res.canFinalize).toBe(true);
       }),
       { numRuns: 2000 },
     );
   });
 
-  it('fairness: equal inputs → equal pay; more attendance never pays less', () => {
+  it('बँड 1 = बँड 2 = one full share = what a 100% musician gets', () => {
     fc.assert(
-      fc.property(gigArb, (input) => {
+      fc.property(orderArb, (input) => {
         const res = computePayroll(input);
-        const pool = res.lines.filter((l) => l.kind === 'pool');
-        for (const a of pool) {
-          for (const b of pool) {
-            if (a.units === b.units) expect(a.amountPaise).toBe(b.amountPaise);
-            if (a.units > b.units) expect(a.amountPaise).toBeGreaterThanOrEqual(b.amountPaise);
-          }
+        expect(res.band1Paise).toBe(res.perFullSharePaise);
+        expect(res.band2Paise).toBe(res.perFullSharePaise);
+        for (const l of res.lines) if (l.percentBp === BP_FULL) expect(l.amountPaise).toBe(res.perFullSharePaise);
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  it('rounding bound: every amount is a multiple of r, below the exact value by less than r; the बँड फंड is small and never negative', () => {
+    fc.assert(
+      fc.property(orderArb, (input) => {
+        const res = computePayroll(input);
+        const r = input.roundingUnitPaise;
+        for (const l of res.lines) {
+          expect(l.amountPaise % r).toBe(0);
+          const exactFloor = Number(floorDiv(l.exactNum, l.exactDen));
+          expect(l.amountPaise).toBeLessThanOrEqual(exactFloor);
+          expect(exactFloor - l.amountPaise).toBeLessThan(r);
+        }
+        expect(res.bandFundPaise).toBeGreaterThanOrEqual(0);
+        expect(res.bandFundPaise).toBeLessThan((res.lines.length + 3) * r);
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  it('fairness: equal % → equal pay; a higher % never pays less', () => {
+    fc.assert(
+      fc.property(orderArb, (input) => {
+        const res = computePayroll(input);
+        const sorted = [...res.lines].sort((a, b) => a.percentBp - b.percentBp);
+        for (let i = 1; i < sorted.length; i++) {
+          if (sorted[i]!.percentBp === sorted[i - 1]!.percentBp) expect(sorted[i]!.amountPaise).toBe(sorted[i - 1]!.amountPaise);
+          else expect(sorted[i]!.amountPaise).toBeGreaterThanOrEqual(sorted[i - 1]!.amountPaise);
         }
       }),
-      { numRuns: 1000 },
+      { numRuns: 500 },
     );
   });
 
-  it('order independence: shuffling seats and sessions changes nothing', () => {
+  it('order independence: shuffling seats changes nobody’s pay', () => {
     fc.assert(
-      fc.property(gigArb, fc.integer(), (input, salt) => {
-        const shuffle = <T,>(xs: readonly T[]) => [...xs].sort((a, b) => ((JSON.stringify(a).length * 31 + salt) % 7) - ((JSON.stringify(b).length * 17 + salt) % 7));
+      fc.property(orderArb, fc.integer(), (input, seed) => {
         const a = computePayroll(input);
-        const b = computePayroll({ ...input, seats: shuffle(input.seats), sessions: shuffle(input.sessions) });
-        const byId = (r: typeof a) => Object.fromEntries(r.lines.map((l) => [l.seatId, l.amountPaise]));
-        expect(byId(b)).toEqual(byId(a));
+        const shuffled = [...input.seats].sort((x, y) => ((x.id.length * 31 + seed) % 7) - ((y.id.length * 17 + seed) % 5) || x.id.localeCompare(y.id));
+        const b = computePayroll({ ...input, seats: shuffled });
+        const byId = new Map(b.lines.map((l) => [l.seatId, l.amountPaise]));
+        for (const l of a.lines) expect(byId.get(l.seatId)).toBe(l.amountPaise);
         expect(b.bandFundPaise).toBe(a.bandFundPaise);
       }),
-      { numRuns: 1000 },
-    );
-  });
-
-  it('replacement neutrality: original + replacement covering all sessions = one full seat', () => {
-    fc.assert(
-      fc.property(fc.integer({ min: 2, max: 6 }), fc.integer({ min: 1, max: 5 }), fc.integer({ min: 0, max: 50_000_000 }), (sessionsN, cut, call) => {
-        const k = Math.min(cut, sessionsN - 1);
-        const sessions = Array.from({ length: sessionsN }, (_, i) => ({ id: `s${i}`, weight: 1 }));
-        const all = Object.fromEntries(sessions.map((s) => [s.id, 'present' as const]));
-        const first = Object.fromEntries(sessions.map((s, i) => [s.id, i < k ? ('present' as const) : ('cancelled' as const)]));
-        const second = Object.fromEntries(sessions.map((s, i) => [s.id, i < k ? ('absent' as const) : ('present' as const)]));
-        const common = { mode: 'sessions' as const, sessions, bandShareCount: 2, roundingUnitPaise: 100, splitMode: 'pool_split' as const, money: { totalCallPaise: call, tipsOtherPaise: 0, busFarePaise: 0, otherExpensePaise: 0 } };
-        const others: PayrollSeat[] = [1, 2, 3].map((i) => ({ id: `o${i}`, memberId: `o${i}`, shareWeightMilli: 1000, payMode: 'pool_share', attendance: all }));
-        const covered = computePayroll({ ...common, seats: [...others, { id: 'A', memberId: 'A', shareWeightMilli: 1000, payMode: 'pool_share', attendance: first }, { id: 'B', memberId: 'B', shareWeightMilli: 1000, payMode: 'pool_share', attendance: second, replacesSeatId: 'A' }] });
-        const full = computePayroll({ ...common, seats: [...others, { id: 'A', memberId: 'A', shareWeightMilli: 1000, payMode: 'pool_share', attendance: all }] });
-        expect(covered.totalUnits).toBe(full.totalUnits);
-        expect(covered.lines.find((l) => l.seatId === 'o1')!.amountPaise).toBe(full.lines.find((l) => l.seatId === 'o1')!.amountPaise);
-      }),
-      { numRuns: 500 },
+      { numRuns: 300 },
     );
   });
 

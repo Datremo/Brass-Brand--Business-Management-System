@@ -1,35 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  ArrowRight, Ban, CheckCheck, House, ChevronDown, ListOrdered, Lock, LockOpen, MoreVertical, Pencil, Share2, Trash2, UserPlus, Wallet,
-} from 'lucide-react';
+import { Ban, CheckCheck, ChevronDown, House, Lock, LockOpen, MoreVertical, Pencil, Share2, Trash2, UserPlus, Wallet } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { AppHeader } from '@/components/AppHeader';
 import { DrumArt } from '@/components/Art';
 import { Button } from '@/components/ui/button';
-import { Card, EmptyState, Pill, Segmented, Skeleton } from '@/components/ui/controls';
+import { Card, EmptyState, Pill, Skeleton } from '@/components/ui/controls';
 import { useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
-import { currentAttendance, isLocked, sessionProgress, statusOf, type GigBundle } from '@/data/gig-model';
+import { isLocked, markProgress, type GigBundle } from '@/data/gig-model';
 import { useCeremonies, useGigBundle, useInstruments, useMemberMap } from '@/data/hooks';
-import { addSession, deleteDraftGig, markAttendance, updateGig, updateSeat, type Mark } from '@/data/repo';
-import type { AttendanceStatus, Assignment } from '@/data/types';
+import { deleteDraftGig, setPercents, type PercentMark } from '@/data/repo';
+import type { Assignment } from '@/data/types';
 import { ShareSheet } from '@/features/export/ShareSheet';
 import { useI18n } from '@/i18n';
 import { errorKey } from '@/lib/errors';
 import { tick } from '@/lib/haptics';
 import { toneFor, type Tone } from '@/lib/instrument-colors';
 import { formatRupees } from '@/lib/money';
-import { formatAttendance, type PayrollLine, type PayrollResult } from '@/lib/payroll';
-import { SESSION_PRESETS } from '@/lib/roster-seed';
+import { BP_FULL, formatPercent, PERCENT_STEPS, type PayrollLine, type PayrollResult } from '@/lib/payroll';
 import { cn } from '@/lib/utils';
 import { ceremonyLabel, gigHeadline, gigStatus, gigSubline, seatName } from './gig-ui';
-import {
-  AddLineupSheet, CancelGigSheet, DetailsSheet, FeeSheet, GuestSheet, LockSheet, ReopenSheet, ReplacementSheet, SeatActionsSheet,
-  SessionsSheet, type SeatActionData,
-} from './GigSheets';
-import { FinalizeSheet, MoneyBoxSheet } from './MoneyBox';
+import { AddLineupSheet, CancelGigSheet, DetailsSheet, GuestSheet, ReopenSheet, ReplacementSheet, SeatActionsSheet, type SeatActionData } from './GigSheets';
+import { bandLines, FinalizeSheet, MoneyBoxSheet } from './MoneyBox';
 import { SettleAllSheet, SettleCard } from './SettleAll';
 
 export function GigWorkspace() {
@@ -62,15 +56,6 @@ export function GigWorkspace() {
   return <Workspace bundle={bundle} payroll={payroll} />;
 }
 
-const STATUS_TONE: Record<AttendanceStatus, string> = {
-  present: 'bg-present-bg text-present-fg border-present-fg/15',
-  absent: 'bg-absent-bg text-absent-fg border-absent-fg/15',
-  cancelled: 'bg-cancelled-bg text-cancelled-fg border-cancelled-fg/15',
-  unmarked: 'bg-card text-muted border-hairline-strong border-dashed',
-};
-
-const NEXT: Partial<Record<AttendanceStatus, AttendanceStatus>> = { unmarked: 'present', present: 'absent', absent: 'present' };
-
 function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollResult | null }) {
   const i18n = useI18n();
   const { t, pick, formatDate } = i18n;
@@ -81,16 +66,14 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
   const members = useMemberMap();
   const instruments = useInstruments(true);
   const ceremonies = useCeremonies(true);
-  const { gig, sessions, seats } = bundle;
+  const { gig, seats } = bundle;
   const locked = isLocked(gig);
-  const direct = gig.attendance_mode === 'direct';
 
   const sheets = {
     actions: useSheet<SeatActionData>('seat-actions'),
     money: useSheet('money'),
     finalize: useSheet('finalize'),
     share: useSheet('share'),
-    sessions: useSheet('sessions'),
     details: useSheet('details'),
     lineup: useSheet('add-lineup'),
     reopen: useSheet('reopen'),
@@ -108,19 +91,9 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
     sheets.settle.open();
   }, [wantSettle]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const cells = useMemo(() => currentAttendance(bundle.logs), [bundle.logs]);
-  const progress = useMemo(() => sessionProgress(bundle), [bundle]);
   const lines = useMemo(() => new Map((payroll?.lines ?? []).map((l) => [l.seatId, l])), [payroll]);
-
-  const [sid, setSid] = useState<string | null>(null);
-  useEffect(() => {
-    if (sid && sessions.some((s) => s.id === sid)) return;
-    const firstOpen = sessions.find((s) => (progress.get(s.id)?.marked ?? 0) < seats.length);
-    setSid((firstOpen ?? sessions[0])?.id ?? null);
-  }, [sessions, sid, progress, seats.length]);
-
+  const progress = markProgress(seats);
   const [expanded, setExpanded] = useState(false);
-  const tabsRef = useRef<HTMLDivElement>(null);
 
   // Group: top-level seats by instrument (guests last); replacements render under their original.
   const groups = useMemo(() => {
@@ -146,6 +119,7 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
   }, [seats, members, instruments, t, pick]);
 
   const childrenOf = (id: string) => seats.filter((s) => s.replaces_assignment_id === id);
+  const subtree = (s: Assignment): Assignment[] => [s, ...childrenOf(s.id).flatMap(subtree)];
   const names = (s: Assignment) => seatName(s, members, pick);
 
   const run = async (fn: () => Promise<void>) => {
@@ -156,57 +130,67 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
     }
   };
 
-  const mark = (seat: Assignment) => {
-    if (!sid || locked) return;
-    const cur = statusOf(cells, sid, seat.id);
-    const next = NEXT[cur];
-    if (!next) {
-      sheets.actions.open({ seatId: seat.id, sessionId: sid });
-      return;
-    }
-    tick(10);
-    void run(async () => {
-      await markAttendance(gig.id, [{ sessionId: sid, seatId: seat.id, status: next }]);
-    });
+  const setOne = (seat: Assignment, bp: number) => {
+    tick(8);
+    void run(async () => void (await setPercents(gig.id, [{ seatId: seat.id, bp }])));
   };
 
-  const markAll = () => {
-    if (!sid) return;
-    const marks: Mark[] = seats.filter((s) => statusOf(cells, sid, s.id) === 'unmarked').map((s) => ({ sessionId: sid, seatId: s.id, status: 'present' }));
-    if (!marks.length) return;
+  /** "All 100%": every not-yet-marked musician in the list gets 100%, with Undo. */
+  const fillAll = (list: Assignment[]) => {
+    const marks: PercentMark[] = list.filter((s) => s.direct_percent_bp == null).map((s) => ({ seatId: s.id, bp: BP_FULL }));
+    if (!marks.length || locked) return;
     tick(15);
     void run(async () => {
-      const prev = await markAttendance(gig.id, marks);
-      toast.show(t('att.markedAll', { n: marks.length }), { actionLabel: t('action.undo'), onAction: () => void run(async () => void (await markAttendance(gig.id, prev))) });
+      const prev = await setPercents(gig.id, marks);
+      toast.show(t('att.setAll', { n: marks.length }), { actionLabel: t('action.undo'), onAction: () => void run(async () => void (await setPercents(gig.id, prev))) });
     });
   };
 
-  const sessionIdx = sessions.findIndex((s) => s.id === sid);
-  const cur = sid ? progress.get(sid) : undefined;
-  const sessionComplete = !!cur && cur.marked >= cur.total;
-  const nextSession = sessionIdx >= 0 ? sessions[sessionIdx + 1] : undefined;
-  const totalDone = direct ? (seats.every((s) => s.direct_percent_bp != null) ? 1 : 0) : sessions.filter((s) => (progress.get(s.id)?.marked ?? 0) >= seats.length && seats.length > 0).length;
-  const st = gigStatus(gig, t, { done: totalDone, total: direct ? 1 : sessions.length });
+  const st = gigStatus(gig, t, { done: progress.done ? 1 : 0, total: 1 });
   const hasMoney = (payroll?.inflowPaise ?? 0) > 0;
 
   const cta = locked
     ? { label: t('ws.shareSheet'), icon: <Share2 className="h-5 w-5" />, onClick: () => sheets.share.open() }
-    : !direct && sessionComplete && nextSession
-      ? {
-          label: t('ws.nextSession'),
-          icon: <ArrowRight className="h-5 w-5" />,
-          onClick: () => {
-            setSid(nextSession.id);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          },
-        }
-      : !hasMoney
-        ? { label: t('ws.moneyBox'), icon: <Wallet className="h-5 w-5" />, onClick: () => sheets.money.open() }
-        : { label: t('ws.review'), icon: <CheckCheck className="h-5 w-5" />, onClick: () => sheets.finalize.open() };
+    : !hasMoney
+      ? { label: t('ws.moneyBox'), icon: <Wallet className="h-5 w-5" />, onClick: () => sheets.money.open() }
+      : { label: t('ws.review'), icon: <CheckCheck className="h-5 w-5" />, onClick: () => sheets.finalize.open() };
 
   const route = gigHeadline(gig);
   const sub = gigSubline(gig);
   const cer = ceremonyLabel(gig, ceremonies, i18n);
+  const programs = cer ? cer.split(/\s*,\s*/).filter(Boolean) : [];
+
+  const actions = (
+    <div className="grid grid-cols-2 gap-2">
+      {!locked ? (
+        <>
+          <HeaderAction icon={<Pencil className="h-4 w-4" />} label={t('ws.details')} onClick={() => sheets.details.open()} />
+          <HeaderAction icon={<UserPlus className="h-4 w-4" />} label={t('ws.addMusicians')} onClick={() => sheets.lineup.open()} />
+        </>
+      ) : null}
+      <HeaderAction icon={<Wallet className="h-4 w-4" />} label={t('ws.moneyBox')} onClick={() => sheets.money.open()} />
+      <HeaderAction icon={<Share2 className="h-4 w-4" />} label={t('ws.shareSheet')} onClick={() => sheets.share.open()} />
+      {gig.status === 'finalized' && isAdmin ? <HeaderAction icon={<LockOpen className="h-4 w-4" />} label={t('ws.reopen')} onClick={() => sheets.reopen.open()} /> : null}
+      {gig.status !== 'cancelled' ? (
+        gig.revision === 0 && gig.status === 'draft' ? (
+          <HeaderAction
+            danger
+            icon={<Trash2 className="h-4 w-4" />}
+            label={t('ws.deleteDraft')}
+            onClick={() =>
+              void run(async () => {
+                await deleteDraftGig(gig.id);
+                toast.show(t('ws.deleted'));
+                window.history.back();
+              })
+            }
+          />
+        ) : isAdmin ? (
+          <HeaderAction danger icon={<Ban className="h-4 w-4" />} label={t('ws.cancelGig')} onClick={() => sheets.cancel.open()} />
+        ) : null
+      ) : null}
+    </div>
+  );
 
   return (
     <>
@@ -221,246 +205,220 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
         }
       />
 
-      <main className="px-safe mx-auto max-w-[640px] pb-[calc(env(safe-area-inset-bottom)+120px)] lg:max-w-[920px] lg:px-8">
-        {/* Collapsible gig header */}
-        <Card className="mt-3 overflow-hidden">
-          <button type="button" onClick={() => setExpanded((e) => !e)} className="flex w-full items-center gap-3 p-3.5 text-left" aria-expanded={expanded}>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Pill tone={st.tone}>{st.label}</Pill>
-                <span className="text-[13px] text-muted">{direct ? t('ws.direct') : t('gigs.sessions', { n: sessions.length })} · {t('gigs.musicians', { n: seats.length })}</span>
+      <main className="px-safe mx-auto max-w-[640px] pb-[calc(env(safe-area-inset-bottom)+120px)] lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6 lg:px-8 lg:pb-10 2xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0">
+          {/* Order header: collapsible on phones, always open on computers */}
+          <Card className="mt-3 overflow-hidden lg:mt-6">
+            <button type="button" onClick={() => setExpanded((e) => !e)} className="flex w-full items-center gap-3 p-3.5 text-left lg:pointer-events-none lg:p-5" aria-expanded={expanded}>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Pill tone={st.tone}>{st.label}</Pill>
+                  <span className="text-[13px] text-muted">{t('gigs.musicians', { n: seats.length })}</span>
+                </div>
+                {sub ? <p className="deva mt-1.5 break-words text-[15px] font-medium leading-snug lg:text-[17px]">{sub}</p> : null}
+                {programs.length ? (
+                  <div className="mt-2 flex flex-wrap gap-1.5" aria-label={t('ws.programs')}>
+                    {programs.map((c) => (
+                      <span key={c} className="deva rounded-full bg-fill px-2.5 py-0.5 text-[12.5px] font-medium text-muted-strong">
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
               </div>
-              {sub ? <p className="deva mt-1.5 break-words leading-snug text-[15px] font-medium">{sub}</p> : null}
-              {cer ? <p className="deva mt-1.5 break-words leading-snug text-[15px] font-medium">{cer}</p> : null}
-            </div>
-            <motion.span animate={{ rotate: expanded ? 180 : 0 }} className="text-muted">
-              <ChevronDown className="h-5 w-5" />
-            </motion.span>
-          </button>
-          <AnimatePresence initial={false}>
-            {expanded ? (
-              <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 40 }} className="overflow-hidden">
-                <div className="grid grid-cols-2 gap-2 border-t border-hairline p-3">
-                  {!locked ? (
-                    <>
-                      <HeaderAction icon={<Pencil className="h-4 w-4" />} label={t('ws.details')} onClick={() => sheets.details.open()} />
-                      {!direct ? <HeaderAction icon={<ListOrdered className="h-4 w-4" />} label={t('ws.sessions')} onClick={() => sheets.sessions.open()} /> : null}
-                      <HeaderAction icon={<UserPlus className="h-4 w-4" />} label={t('ws.addMusicians')} onClick={() => sheets.lineup.open()} />
-                    </>
-                  ) : null}
-                  <HeaderAction icon={<Wallet className="h-4 w-4" />} label={t('ws.moneyBox')} onClick={() => sheets.money.open()} />
-                  <HeaderAction icon={<Share2 className="h-4 w-4" />} label={t('ws.shareSheet')} onClick={() => sheets.share.open()} />
-                  {gig.status === 'finalized' && isAdmin ? <HeaderAction icon={<LockOpen className="h-4 w-4" />} label={t('ws.reopen')} onClick={() => sheets.reopen.open()} /> : null}
-                  {gig.status !== 'cancelled' && (gig.revision === 0 || isAdmin) ? (
-                    gig.revision === 0 && gig.status === 'draft' ? (
-                      <HeaderAction
-                        danger
-                        icon={<Trash2 className="h-4 w-4" />}
-                        label={t('ws.deleteDraft')}
-                        onClick={() =>
-                          void run(async () => {
-                            await deleteDraftGig(gig.id);
-                            toast.show(t('ws.deleted'));
-                            window.history.back();
-                          })
-                        }
-                      />
-                    ) : (
-                      <HeaderAction danger icon={<Ban className="h-4 w-4" />} label={t('ws.cancelGig')} onClick={() => sheets.cancel.open()} />
-                    )
-                  ) : null}
-                </div>
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
-        </Card>
-
-        {gig.status === 'finalized' ? (
-          <div className="mt-3 flex items-center gap-3 rounded-[16px] bg-present-bg px-4 py-3 text-present-fg">
-            <Lock className="h-5 w-5 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-semibold">{t('ws.locked')}</p>
-              <p className="text-[13px] opacity-80">{t('ws.lockedBody', { n: gig.revision })}</p>
-            </div>
-            {isAdmin ? (
-              <Button size="sm" variant="secondary" onClick={() => sheets.reopen.open()}>
-                {t('ws.reopen')}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-        {gig.status === 'finalized' ? (
-          <>
-            <SettleCard bundle={bundle} />
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Button variant="secondary" onClick={() => sheets.share.open()}>
-                <Share2 className="h-4 w-4" />
-                {t('ws.shareSheet')}
-              </Button>
-              <Button variant="secondary" onClick={() => navigate('/')}>
-                <House className="h-4 w-4" />
-                {t('nav.home')}
-              </Button>
-            </div>
-          </>
-        ) : null}
-        {gig.status === 'cancelled' ? (
-          <div className="mt-3 flex items-center gap-3 rounded-[16px] bg-cancelled-bg px-4 py-3 text-cancelled-fg">
-            <Ban className="h-5 w-5" />
-            <p className="text-[15px] font-semibold">{t('ws.cancelledGig')}</p>
-          </div>
-        ) : null}
-
-        {/* Sticky session tabs + direct toggle */}
-        {!locked || !direct ? (
-          <div ref={tabsRef} className="glass-thin sticky top-[calc(env(safe-area-inset-top)+57px)] z-20 -mx-4 mt-3 border-b border-white/50 px-4 pb-2 pt-2 lg:top-3 lg:mx-0 lg:rounded-[18px] lg:border lg:px-3">
-            <div className="flex items-center gap-2">
-              {!direct ? (
-                <div className="no-scrollbar flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
-                  {sessions.map((s) => {
-                    const p = progress.get(s.id);
-                    const done = !!p && p.total > 0 && p.marked >= p.total;
-                    const active = s.id === sid;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => {
-                          tick(6);
-                          setSid(s.id);
-                        }}
-                        className={cn(
-                          'flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[14px] font-semibold transition-colors',
-                          active ? 'border-ink bg-ink text-white' : 'border-hairline-strong bg-card text-ink',
-                        )}
-                      >
-                        <span className="deva">{pick(s.label_mr, s.label_en)}</span>
-                        <span className={cn('num rounded-full px-1.5 text-[11.5px]', active ? 'bg-white/20' : done ? 'bg-present-bg text-present-fg' : 'bg-fill text-muted')}>
-                          {done ? '✓' : `${p?.marked ?? 0}/${p?.total ?? 0}`}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="flex-1 text-[14px] font-semibold text-muted-strong">{t('dir.title')}</p>
-              )}
-              {!locked ? (
-                <Segmented
-                  size="sm"
-                  className="w-[124px] shrink-0"
-                  value={gig.attendance_mode}
-                  onChange={(v) =>
-                    void run(async () => {
-                      await updateGig(gig.id, { attendance_mode: v });
-                      if (v === 'sessions' && sessions.length === 0) await addSession(gig.id, SESSION_PRESETS[4]!.label_mr, SESSION_PRESETS[4]!.label_en);
-                    })
-                  }
-                  options={[
-                    { value: 'sessions', label: '✓✗' },
-                    { value: 'direct', label: '%' },
-                  ]}
-                />
+              <motion.span animate={{ rotate: expanded ? 180 : 0 }} className="text-muted lg:hidden">
+                <ChevronDown className="h-5 w-5" />
+              </motion.span>
+            </button>
+            <AnimatePresence initial={false}>
+              {expanded ? (
+                <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 40 }} className="overflow-hidden lg:hidden">
+                  <div className="border-t border-hairline p-3">{actions}</div>
+                </motion.div>
               ) : null}
-            </div>
-            {!direct && !locked && sid && cur ? (
-              <div className="mt-2 flex items-center justify-between gap-3">
-                <span className="num text-[13px] text-muted">{t('att.marked', { done: cur.marked, total: cur.total })}</span>
-                <button
-                  type="button"
-                  onClick={markAll}
-                  disabled={sessionComplete}
-                  className="flex h-10 items-center gap-1.5 rounded-full bg-present-bg px-3.5 text-[14px] font-semibold text-present-fg active:scale-[0.97] disabled:opacity-40"
-                >
-                  <CheckCheck className="h-4 w-4" />
-                  {t('att.allPresent')}
-                </button>
+            </AnimatePresence>
+          </Card>
+
+          {gig.status === 'finalized' ? (
+            <>
+              <div className="mt-3 flex items-center gap-3 rounded-[16px] bg-present-bg px-4 py-3 text-present-fg">
+                <Lock className="h-5 w-5 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-semibold">{t('ws.locked')}</p>
+                  <p className="text-[13px] opacity-80">{t('ws.lockedBody', { n: gig.revision })}</p>
+                </div>
+                {isAdmin ? (
+                  <Button size="sm" variant="secondary" onClick={() => sheets.reopen.open()}>
+                    {t('ws.reopen')}
+                  </Button>
+                ) : null}
               </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {seats.length === 0 ? (
-          <EmptyState
-            art={<DrumArt />}
-            title={t('ws.noSeats')}
-            body={t('ws.noSeatsBody')}
-            action={
-              !locked ? (
-                <Button block onClick={() => sheets.lineup.open()}>
-                  <UserPlus className="h-5 w-5" />
-                  {t('ws.addMusicians')}
+              <SettleCard bundle={bundle} />
+              <div className="mt-3 grid grid-cols-2 gap-2 lg:hidden">
+                <Button variant="secondary" onClick={() => sheets.share.open()}>
+                  <Share2 className="h-4 w-4" />
+                  {t('ws.shareSheet')}
                 </Button>
-              ) : undefined
-            }
-          />
-        ) : (
-          <div className="space-y-4 pt-3">
-            {groups.map((g) => (
-              <section key={g.key}>
-                <h3 className={cn('flex items-center gap-2 px-1 pb-1.5 text-[13px] font-bold', g.tone.text)}>
-                  <span className={cn('h-2.5 w-2.5 rounded-full', g.tone.dot)} />
-                  {g.label}
-                  <span className="num font-medium text-muted">{g.seats.length}</span>
-                </h3>
-                <Card className="divide-y divide-hairline overflow-hidden">
-                  {g.seats.map((s) => (
-                    <SeatTree
-                      key={s.id}
-                      seat={s}
-                      depth={0}
-                      childrenOf={childrenOf}
-                      render={(seat, depth) => (
-                        <SeatRow
-                          seat={seat}
-                          depth={depth}
-                          tone={g.tone}
-                          name={names(seat)}
-                          replacedBy={childrenOf(seat.id).map(names)}
-                          status={sid && !direct ? statusOf(cells, sid, seat.id) : 'unmarked'}
-                          line={lines.get(seat.id)}
-                          direct={direct}
-                          locked={locked}
-                          onMark={() => mark(seat)}
-                          onMore={() => sheets.actions.open({ seatId: seat.id, sessionId: sid })}
-                          onDirect={(bp) => {
-                            tick(8);
-                            void run(() => updateSeat(seat.id, { direct_percent_bp: bp }));
-                          }}
-                          t={t}
-                        />
-                      )}
-                    />
-                  ))}
-                </Card>
-              </section>
-            ))}
+                <Button variant="secondary" onClick={() => navigate('/')}>
+                  <House className="h-4 w-4" />
+                  {t('nav.home')}
+                </Button>
+              </div>
+            </>
+          ) : null}
+          {gig.status === 'cancelled' ? (
+            <div className="mt-3 flex items-center gap-3 rounded-[16px] bg-cancelled-bg px-4 py-3 text-cancelled-fg">
+              <Ban className="h-5 w-5" />
+              <p className="text-[15px] font-semibold">{t('ws.cancelledGig')}</p>
+            </div>
+          ) : null}
 
-            {gig.band_share_count > 0 ? (
+          {/* Sticky roll-call bar */}
+          {!locked && seats.length > 0 ? (
+            <div className="glass-thin sticky top-[calc(env(safe-area-inset-top)+57px)] z-20 -mx-4 mt-3 flex items-center gap-3 border-b border-white/50 px-4 py-2 lg:top-3 lg:mx-0 lg:rounded-[18px] lg:border lg:px-4">
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-semibold text-ink">{t('att.percentTitle')}</p>
+                <p className="num text-[12.5px] text-muted">{t('att.markedCount', { done: progress.marked, total: progress.total })}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => fillAll(seats)}
+                disabled={progress.done}
+                className="flex h-10 items-center gap-1.5 rounded-full bg-present-bg px-3.5 text-[14px] font-semibold text-present-fg active:scale-[0.97] disabled:opacity-40"
+              >
+                <CheckCheck className="h-4 w-4" />
+                {t('att.all100')}
+              </button>
+            </div>
+          ) : null}
+
+          {seats.length === 0 ? (
+            <EmptyState
+              art={<DrumArt />}
+              title={t('ws.noSeats')}
+              body={t('ws.noSeatsBody')}
+              action={
+                !locked ? (
+                  <Button block onClick={() => sheets.lineup.open()}>
+                    <UserPlus className="h-5 w-5" />
+                    {t('ws.addMusicians')}
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="space-y-4 pt-3 lg:space-y-5 lg:pt-4">
+              {groups.map((g) => {
+                const all = g.seats.flatMap(subtree);
+                const open = all.filter((s) => s.direct_percent_bp == null).length;
+                return (
+                  <section key={g.key}>
+                    <h3 className={cn('flex items-center gap-2 px-1 pb-1.5 text-[13px] font-bold lg:text-[14px]', g.tone.text)}>
+                      <span className={cn('h-2.5 w-2.5 rounded-full', g.tone.dot)} />
+                      {g.label}
+                      <span className="num font-medium text-muted">{all.length}</span>
+                      {!locked && open > 0 ? (
+                        <button type="button" onClick={() => fillAll(all)} className="ml-auto flex h-8 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-semibold text-present-fg hover:bg-present-bg active:bg-present-bg">
+                          <CheckCheck className="h-3.5 w-3.5" />
+                          {t('att.all100')}
+                        </button>
+                      ) : null}
+                    </h3>
+                    <Card className="divide-y divide-hairline overflow-hidden">
+                      {g.seats.map((s) => (
+                        <SeatTree
+                          key={s.id}
+                          seat={s}
+                          depth={0}
+                          childrenOf={childrenOf}
+                          render={(seat, depth) => (
+                            <SeatRow
+                              seat={seat}
+                              depth={depth}
+                              tone={g.tone}
+                              name={names(seat)}
+                              replacedBy={childrenOf(seat.id).map(names)}
+                              line={lines.get(seat.id)}
+                              showAmount={hasMoney}
+                              locked={locked}
+                              onMore={() => sheets.actions.open({ seatId: seat.id })}
+                              onSet={(bp) => setOne(seat, bp)}
+                              t={t}
+                            />
+                          )}
+                        />
+                      ))}
+                    </Card>
+                  </section>
+                );
+              })}
+
+              {/* Band 1 and Band 2: compulsory full shares; बँड फंड: leftovers */}
               <section>
-                <h3 className="flex items-center gap-2 px-1 pb-1.5 text-[13px] font-bold text-band">
+                <h3 className="flex items-center gap-2 px-1 pb-1.5 text-[13px] font-bold text-band lg:text-[14px]">
                   <span className="h-2.5 w-2.5 rounded-full bg-band" />
-                  {t('inst.bandShares')}
-                  <span className="num font-medium text-muted">{gig.band_share_count}</span>
+                  {t('band.section')}
                 </h3>
                 <Card className="divide-y divide-hairline overflow-hidden">
-                  {Array.from({ length: gig.band_share_count }, (_, i) => (
-                    <div key={i} className="flex min-h-14 items-center gap-3 px-3.5">
-                      <span className="num w-6 text-[13px] text-muted">{30 + i}</span>
-                      <span className="deva flex-1 text-[15px] font-semibold text-band">बँड</span>
-                      <span className="num text-[15px] font-semibold">{hasMoney && payroll ? formatRupees(payroll.bandRowsPaise[i] ?? 0) : '—'}</span>
-                    </div>
-                  ))}
+                  {payroll
+                    ? bandLines(payroll, t).map((b) => (
+                        <div key={b.key} className="flex min-h-14 items-center gap-3 px-3.5 py-2 lg:px-5">
+                          <span className="num w-6 text-[13px] text-muted">{b.row ?? ''}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="deva block text-[15px] font-semibold text-band">{b.label}</span>
+                            <span className="block text-[12.5px] text-muted">{b.hint}</span>
+                          </span>
+                          <span className="num text-[15px] font-semibold">{hasMoney ? formatRupees(b.amount) : '—'}</span>
+                        </div>
+                      ))
+                    : null}
                 </Card>
               </section>
-            ) : null}
+            </div>
+          )}
+        </div>
+
+        {/* Computers: payout panel beside the roll call */}
+        <aside className="hidden lg:sticky lg:top-6 lg:mt-6 lg:block">
+          <div className="overflow-hidden rounded-[22px] border border-hairline bg-card shadow-[var(--shadow-card)]">
+            <div className="bg-[radial-gradient(120%_140%_at_0%_0%,#2c4690_0%,#18285a_60%,#0f1a3d_100%)] px-5 pb-5 pt-4 text-white">
+              <p className="text-[12.5px] font-medium text-white/65">{t('ws.net')}</p>
+              <p className="num mt-0.5 text-[30px] font-bold leading-tight text-[#f3cf86]">{hasMoney && payroll ? formatRupees(Math.max(0, payroll.netPoolPaise)) : '—'}</p>
+              <div className="mt-3 grid grid-cols-2 gap-3 border-t border-white/15 pt-3">
+                <div>
+                  <p className="text-[11.5px] text-white/60">{t('ws.perShare')}</p>
+                  <p className="num text-[17px] font-semibold">{hasMoney && payroll ? formatRupees(payroll.perFullSharePaise) : '—'}</p>
+                </div>
+                <div>
+                  <p className="text-[11.5px] text-white/60">{t('ws.activeShares')}</p>
+                  <p className="num text-[17px] font-semibold">{payroll ? (payroll.activeShareMilli / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '—'}</p>
+                </div>
+              </div>
+            </div>
+            <dl className="space-y-2 px-5 py-4 text-[14px]">
+              <PanelRow label={t('sum.musicians')} value={hasMoney && payroll ? formatRupees(payroll.memberPayoutsPaise) : '—'} />
+              {payroll
+                ? bandLines(payroll, t).map((b) => <PanelRow key={b.key} label={b.label} value={hasMoney ? formatRupees(b.amount) : '—'} band />)
+                : null}
+              <div className="flex items-center justify-between border-t border-hairline pt-2.5 text-[13px] text-muted">
+                <span>{t('att.markedCount', { done: progress.marked, total: progress.total })}</span>
+                <span className="num font-semibold text-ink">{Math.round((progress.marked / Math.max(1, progress.total)) * 100)}%</span>
+              </div>
+            </dl>
+            <div className="space-y-3 px-5 pb-5">
+              <Button size="lg" block onClick={cta.onClick}>
+                {cta.icon}
+                {cta.label}
+              </Button>
+              {actions}
+            </div>
           </div>
-        )}
+        </aside>
       </main>
 
-      {/* Sticky thumb bar */}
-      <div className="pb-safe-2 glass fixed inset-x-0 bottom-0 z-30 border-t border-white/60 print-hidden lg:bottom-5 lg:left-[288px] lg:right-8 lg:mx-auto lg:max-w-[856px] lg:rounded-[22px] lg:border lg:pb-0">
-        <div className="px-safe mx-auto flex max-w-[640px] items-center gap-3 py-2.5 lg:max-w-none lg:px-4">
+      {/* Phones: sticky thumb bar */}
+      <div className="pb-safe-2 glass fixed inset-x-0 bottom-0 z-30 border-t border-white/60 print-hidden lg:hidden">
+        <div className="px-safe mx-auto flex max-w-[640px] items-center gap-3 py-2.5">
           <button type="button" onClick={() => sheets.money.open()} className="flex min-w-0 flex-1 items-center gap-4 text-left">
             <span>
               <span className="block text-[11.5px] font-medium text-muted">{t('ws.activeShares')}</span>
@@ -481,10 +439,7 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
       <SeatActionsSheet bundle={bundle} />
       <ReplacementSheet bundle={bundle} />
       <GuestSheet bundle={bundle} />
-      <LockSheet bundle={bundle} payroll={payroll} />
-      <FeeSheet bundle={bundle} />
       <AddLineupSheet bundle={bundle} />
-      <SessionsSheet bundle={bundle} />
       <DetailsSheet bundle={bundle} />
       <ReopenSheet gigId={gig.id} />
       <CancelGigSheet gigId={gig.id} />
@@ -496,12 +451,21 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
   );
 }
 
+function PanelRow({ label, value, band }: { label: string; value: string; band?: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <dt className={cn('deva', band ? 'font-semibold text-band' : 'text-muted-strong')}>{label}</dt>
+      <dd className="num font-semibold text-ink">{value}</dd>
+    </div>
+  );
+}
+
 function HeaderAction({ icon, label, onClick, danger }: { icon: React.ReactNode; label: string; onClick: () => void; danger?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={cn('flex h-12 items-center gap-2 rounded-[12px] bg-fill px-3 text-left text-[14px] font-medium active:scale-[0.98]', danger ? 'text-danger' : 'text-ink')}
+      className={cn('flex h-12 items-center gap-2 rounded-[12px] bg-fill px-3 text-left text-[14px] font-medium hover:bg-fill/70 active:scale-[0.98]', danger ? 'text-danger' : 'text-ink')}
     >
       {icon}
       <span className="truncate">{label}</span>
@@ -530,21 +494,17 @@ function SeatTree({
   );
 }
 
-const BP_STEPS = [0, 2500, 5000, 7500, 10000];
-
 function SeatRow({
   seat,
   depth,
   tone,
   name,
   replacedBy,
-  status,
   line,
-  direct,
+  showAmount,
   locked,
-  onMark,
   onMore,
-  onDirect,
+  onSet,
   t,
 }: {
   seat: Assignment;
@@ -552,79 +512,57 @@ function SeatRow({
   tone: Tone;
   name: string;
   replacedBy: string[];
-  status: AttendanceStatus;
   line: PayrollLine | undefined;
-  direct: boolean;
+  showAmount: boolean;
   locked: boolean;
-  onMark: () => void;
   onMore: () => void;
-  onDirect: (bp: number) => void;
+  onSet: (bp: number) => void;
   t: ReturnType<typeof useI18n>['t'];
 }) {
-  const statusLabel = { present: t('att.present'), absent: t('att.absent'), cancelled: t('att.cancelled'), unmarked: t('att.unmarked') }[status];
+  const bp = seat.direct_percent_bp;
   return (
-    <div className={cn('relative', depth > 0 && 'bg-replaced-bg/35')}>
+    <div className={cn('relative lg:flex lg:items-center lg:gap-4 lg:pr-3', depth > 0 && 'bg-replaced-bg/35')}>
       <span className={cn('absolute bottom-0 left-0 top-0 w-[3px]', depth > 0 ? 'bg-replaced-fg/50' : tone.dot)} aria-hidden />
-      <div className="flex min-h-[60px] items-center gap-2.5 py-2 pl-3.5 pr-1.5" style={{ paddingLeft: depth ? 14 + depth * 14 : undefined }}>
+      <div className="flex min-h-[56px] items-center gap-2.5 py-2 pl-3.5 pr-1.5 lg:min-w-0 lg:flex-1 lg:pl-5" style={{ paddingLeft: depth ? 14 + depth * 16 : undefined }}>
         <span className="num w-6 shrink-0 text-[13px] text-muted">{seat.sr_no}</span>
         <div className="min-w-0 flex-1">
-          <p className="deva break-words leading-snug text-[16px] font-medium leading-snug">{name}</p>
-          <p className="num flex items-center gap-1.5 break-words leading-snug text-[12.5px] text-muted">
-            {replacedBy.length ? (
-              <span className="break-words leading-snug text-replaced-fg">
-                {t('att.cancelled')} {t('att.replacedBy', { name: replacedBy.join(', ') })}
-              </span>
-            ) : line && (line.attendanceNum > 0 || line.kind !== 'pool' || status !== 'unmarked') ? (
-              <>
-                <span>{line.kind === 'flat_fee' ? t('guest.flat') : formatAttendance(line.attendanceNum, line.attendanceDen)}</span>
-                {line.amountPaise > 0 || line.kind !== 'pool' ? <span className="font-semibold text-ink">· {formatRupees(line.amountPaise)}</span> : null}
-                {line.kind === 'locked' ? <Lock className="h-3 w-3 text-primary" /> : null}
-              </>
-            ) : null}
+          <p className="deva break-words text-[16px] font-medium leading-snug">{name}</p>
+          <p className="num flex flex-wrap items-center gap-x-1.5 text-[12.5px] leading-snug text-muted">
+            {replacedBy.length ? <span className="text-replaced-fg">{t('att.replacedBy', { name: replacedBy.join(', ') })}</span> : null}
+            {bp != null ? <span>{formatPercent(bp)}</span> : null}
+            {bp != null && showAmount && line ? <span className="font-semibold text-ink">· {formatRupees(line.amountPaise)}</span> : null}
           </p>
         </div>
-        {!direct ? (
-          <motion.button
-            key={status}
-            type="button"
-            disabled={locked}
-            onClick={onMark}
-            initial={{ scale: 0.86 }}
-            animate={{ scale: 1 }}
-            transition={{ type: 'spring', stiffness: 700, damping: 22 }}
-            aria-label={statusLabel}
-            className={cn('h-11 min-w-[88px] shrink-0 rounded-full border px-3 text-[14px] font-semibold disabled:opacity-90', STATUS_TONE[status])}
-          >
-            {statusLabel}
-          </motion.button>
-        ) : null}
         {!locked ? (
-          <button type="button" onClick={onMore} aria-label={t('ra.title')} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-muted active:bg-fill">
+          <button type="button" onClick={onMore} aria-label={t('ra.title')} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-fill active:bg-fill lg:order-last">
             <MoreVertical className="h-5 w-5" />
           </button>
         ) : null}
       </div>
-      {direct ? (
-        <div className="flex gap-1.5 pb-2.5 pl-12 pr-3">
-          {BP_STEPS.map((bp) => {
-            const on = seat.direct_percent_bp === bp;
-            return (
-              <button
-                key={bp}
-                type="button"
-                disabled={locked}
-                onClick={() => onDirect(bp)}
-                className={cn(
-                  'num h-11 flex-1 rounded-[12px] border text-[14px] font-semibold transition-colors',
-                  on ? (bp === 0 ? 'border-absent-fg/20 bg-absent-bg text-absent-fg' : 'border-present-fg/20 bg-present-bg text-present-fg') : 'border-hairline-strong bg-card text-muted-strong',
-                )}
-              >
-                {bp / 100}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      <div className="flex gap-1.5 pb-2.5 pl-12 pr-3 lg:w-[330px] lg:shrink-0 lg:py-2 lg:pl-0 lg:pr-0">
+        {PERCENT_STEPS.map((step) => {
+          const on = bp === step;
+          return (
+            <button
+              key={step}
+              type="button"
+              disabled={locked}
+              aria-pressed={on}
+              onClick={() => onSet(step)}
+              className={cn(
+                'num h-11 flex-1 rounded-[12px] border text-[14px] font-semibold transition-colors disabled:cursor-default lg:h-10',
+                on
+                  ? step === 0
+                    ? 'border-absent-fg/20 bg-absent-bg text-absent-fg'
+                    : 'border-present-fg/20 bg-present-bg text-present-fg'
+                  : cn('border-hairline-strong bg-card text-muted-strong', !locked && 'hover:border-primary/30 hover:text-ink', locked && 'opacity-50'),
+              )}
+            >
+              {step / 100}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { Check, ListPlus, Sparkles } from 'lucide-react';
 import { LangToggle } from '@/components/AppHeader';
 import { InstallCard, useInstall } from '@/components/InstallPrompt';
 import { Button } from '@/components/ui/button';
-import { Chip, Segmented, Stepper } from '@/components/ui/controls';
+import { Chip, Segmented } from '@/components/ui/controls';
 import { Field, Input } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast';
 import { useInstruments, useMembers } from '@/data/hooks';
@@ -25,7 +25,6 @@ export function Onboarding({ band }: { band: Band }) {
   // Step 1
   const [nameMr, setNameMr] = useState(band.name_mr);
   const [nameEn, setNameEn] = useState(band.name_en ?? '');
-  const [shares, setShares] = useState(band.band_share_count);
   const [rounding, setRounding] = useState<'1000' | '100'>(String(band.rounding_unit_paise) as '1000' | '100');
 
   // Step 3
@@ -75,12 +74,9 @@ export function Onboarding({ band }: { band: Band }) {
               <h1 className="text-[26px] font-bold tracking-[-0.015em]">{t('ob.identity.title')}</h1>
               <Field label={t('ob.nameMr')}>{(id) => <Input id={id} className="deva" value={nameMr} onChange={(e) => setNameMr(e.target.value)} />}</Field>
               <Field label={t('ob.nameEn')}>{(id) => <Input id={id} value={nameEn} onChange={(e) => setNameEn(e.target.value)} />}</Field>
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-sm font-medium">{t('ob.bandShares')}</p>
-                  <p className="max-w-[26ch] text-[13px] text-muted">{t('ob.bandSharesHint')}</p>
-                </div>
-                <Stepper value={shares} onChange={setShares} min={0} max={6} />
+              <div className="rounded-[14px] bg-band-soft/50 px-3.5 py-3">
+                <p className="deva text-sm font-semibold text-band">{t('set.bandShares')}</p>
+                <p className="mt-0.5 text-[13px] leading-snug text-muted-strong">{t('set.bandSharesHint')}</p>
               </div>
               <div className="space-y-2">
                 <p className="text-sm font-medium">{t('ob.rounding')}</p>
@@ -124,7 +120,7 @@ export function Onboarding({ band }: { band: Band }) {
               disabled={busy || !nameMr.trim()}
               onClick={() =>
                 go(
-                  () => updateBand({ name_mr: nameMr.trim(), name_en: nameEn.trim() || null, band_share_count: shares, rounding_unit_paise: Number(rounding) as 100 | 1000 }),
+                  () => updateBand({ name_mr: nameMr.trim(), name_en: nameEn.trim() || null, rounding_unit_paise: Number(rounding) as 100 | 1000 }),
                   2,
                 )
               }

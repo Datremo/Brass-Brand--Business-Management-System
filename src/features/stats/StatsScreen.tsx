@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AppHeader } from '@/components/AppHeader';
+import { BrandBar, PageHero } from '@/components/PageTop';
 import { TrumpetArt } from '@/components/Art';
 import { Card, EmptyState, Segmented, Skeleton } from '@/components/ui/controls';
 import { useBand, useGigList, useLedger, useSettlements } from '@/data/hooks';
@@ -62,10 +62,11 @@ export function StatsScreen() {
 
   return (
     <>
-      <AppHeader large title={t('st.title')} />
-      <main className="px-safe mx-auto max-w-[640px] pb-6 lg:max-w-[980px] lg:px-8">
+      <BrandBar />
+      <PageHero title={t('st.title')} />
+      <main className="px-safe pb-8 lg:px-8">
         <Segmented
-          className="mt-3"
+          className="mt-3 lg:mt-5 lg:w-[480px]"
           size="sm"
           value={mode}
           onChange={setMode}
@@ -108,11 +109,11 @@ export function StatsScreen() {
         ) : (
           <>
             <p className="num px-1 pt-3 text-[13px] text-muted">{t('st.gigCount', { n: stats.gigCount })}</p>
-            <div className="mt-2 grid grid-cols-2 gap-3">
+            <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-3 lg:gap-4">
               {kpis.map((k, i) => (
-                <Card key={k.key} className={cn('p-3.5', i === 0 && 'col-span-2 bg-ink text-white')}>
+                <Card key={k.key} className={cn('p-3.5 lg:p-5', i === 0 && 'col-span-full bg-ink text-white')}>
                   <p className={cn('text-[12.5px] font-medium', i === 0 ? 'text-white/65' : 'text-muted')}>{t(k.key)}</p>
-                  <p className={cn('num mt-0.5 font-bold tracking-[-0.01em]', i === 0 ? 'text-[30px]' : 'text-[20px]', i !== 0 && k.tone)}>{formatRupees(k.value)}</p>
+                  <p className={cn('num mt-0.5 font-bold tracking-[-0.01em]', i === 0 ? 'text-[30px] lg:text-[40px]' : 'text-[20px] lg:text-[24px]', i !== 0 && k.tone)}>{formatRupees(k.value)}</p>
                   {k.hint ? <p className="text-[11.5px] text-muted">{t(k.hint)}</p> : null}
                 </Card>
               ))}

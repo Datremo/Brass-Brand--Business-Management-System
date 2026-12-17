@@ -3,8 +3,8 @@ import { Archive, ArchiveRestore, ChevronDown } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAuth } from '@/auth/AuthProvider';
 import { Button } from '@/components/ui/button';
-import { Chip, Stepper } from '@/components/ui/controls';
-import { Field, Input, MoneyInput } from '@/components/ui/field';
+import { Chip } from '@/components/ui/controls';
+import { Field, Input } from '@/components/ui/field';
 import { Sheet, useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { useInstruments, useMemberMap } from '@/data/hooks';
@@ -33,8 +33,6 @@ export function MemberEditSheet() {
   const [phone, setPhone] = useState('');
   const [inst, setInst] = useState<string | null>(null);
   const [sr, setSr] = useState('');
-  const [weight, setWeight] = useState(1);
-  const [fee, setFee] = useState(0);
   const [adv, setAdv] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,8 +45,6 @@ export function MemberEditSheet() {
     setPhone(member?.phone ?? '');
     setInst(member?.instrument_id ?? instruments?.[0]?.id ?? null);
     setSr(member?.register_sr_no != null ? String(member.register_sr_no) : '');
-    setWeight(member?.share_weight ?? 1);
-    setFee(member?.default_flat_fee_paise ?? 0);
     setAdv(false);
     setError(null);
   }, [sheet.isOpen, member?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -64,11 +60,11 @@ export function MemberEditSheet() {
       if (member) {
         const common = { display_name_mr: nameMr.trim(), display_name_en: nameEn.trim() || null, nickname: nick.trim() || null, phone: phone.trim() || null };
         const ownerOnly = isAdmin
-          ? { instrument_id: inst!, register_sr_no: srNo, share_weight: weight, default_flat_fee_paise: isGuest && fee > 0 ? fee : member.default_flat_fee_paise }
+          ? { instrument_id: inst!, register_sr_no: srNo }
           : {};
         await updateMember(member.id, { ...common, ...ownerOnly });
       } else {
-        await addMember({ display_name_mr: nameMr, display_name_en: nameEn, nickname: nick, phone, instrument_id: inst!, register_sr_no: srNo, share_weight: weight });
+        await addMember({ display_name_mr: nameMr, display_name_en: nameEn, nickname: nick, phone, instrument_id: inst!, register_sr_no: srNo });
       }
       toast.show(t('me.saved'), { tone: 'success' });
       sheet.close();
@@ -124,16 +120,6 @@ export function MemberEditSheet() {
         <AnimatePresence initial={false}>
           {adv ? (
             <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="space-y-4 overflow-hidden">
-              <div className="flex items-center justify-between gap-4 pt-1">
-                <div>
-                  <p className="text-sm font-medium">{t('me.weight')}</p>
-                  <p className="max-w-[24ch] text-[13px] text-muted">{isAdmin ? t('me.weightHint') : t('common.ownerOnly')}</p>
-                </div>
-                <div className={cn(!isAdmin && 'pointer-events-none opacity-50')}>
-                  <Stepper value={weight} onChange={setWeight} min={0.25} max={3} step={0.05} format={(v) => v.toFixed(2)} />
-                </div>
-              </div>
-              {isGuest ? <Field label={t('me.fee')}>{(id) => <MoneyInput id={id} disabled={!isAdmin} valuePaise={fee} onChangePaise={setFee} />}</Field> : null}
               {member && isAdmin ? (
                 <div className="space-y-2 pt-2">
                   <Button

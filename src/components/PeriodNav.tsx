@@ -36,6 +36,7 @@ export function periodLabel(kind: PeriodKind, anchor: string, startMonth: number
   const { t, formatDate } = i18n;
   if (kind === 'day') return formatDate(anchor, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   if (kind === 'month') return formatDate(anchor, { month: 'long', year: 'numeric' });
+  if (kind === 'year') return anchor.slice(0, 4);
   if (kind === 'season') {
     const l = seasonLabel(seasonOf(anchor, startMonth).startYear);
     return t('st.seasonLabel', l);

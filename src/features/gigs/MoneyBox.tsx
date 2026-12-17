@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, ArrowRight, Calculator, CheckCircle2, ChevronDown, Circle, Lock, Share2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Calculator, CheckCircle2, ChevronDown, Circle, Share2 } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { Button } from '@/components/ui/button';
 import { Field, Input, MoneyInput } from '@/components/ui/field';
@@ -10,41 +10,41 @@ import { finalizeGig } from '@/data/finalize';
 import { isLocked, toPayrollInput, type GigBundle } from '@/data/gig-model';
 import { useOnline } from '@/data/hooks';
 import { setFinancials, updateGig } from '@/data/repo';
-import { Chip, Segmented, Stepper } from '@/components/ui/controls';
+import { Segmented } from '@/components/ui/controls';
 import { useI18n, type StringKey } from '@/i18n';
 import { errorKey } from '@/lib/errors';
 import { tick } from '@/lib/haptics';
 import { formatRupees } from '@/lib/money';
-import { computePayroll, formatAttendance, type MoneyBox, type PayrollIssue, type PayrollResult } from '@/lib/payroll';
+import { computePayroll, formatPercent, type MoneyBox, type PayrollIssue, type PayrollResult } from '@/lib/payroll';
 import { cn } from '@/lib/utils';
 import { useSeatNames } from './GigSheets';
 
-export function issueText(issue: PayrollIssue, bundle: GigBundle, t: (k: StringKey, v?: Record<string, string | number>) => string, pick: (a: string | null, b: string | null) => string): string {
-  const sessionName = (id: string | null) => {
-    const s = bundle.sessions.find((x) => x.id === id);
-    return s ? pick(s.label_mr, s.label_en) : '';
-  };
+export function issueText(issue: PayrollIssue, t: (k: StringKey, v?: Record<string, string | number>) => string): string {
   switch (issue.code) {
     case 'UNMARKED':
-      return issue.sessionId ? t('issue.UNMARKED', { n: issue.seatIds.length, session: sessionName(issue.sessionId) }) : t('issue.UNMARKED_DIRECT', { n: issue.seatIds.length });
-    case 'DOUBLE_PRESENT':
-      return t('issue.DOUBLE_PRESENT', { session: sessionName(issue.sessionId) });
+      return t('issue.UNMARKED_DIRECT', { n: issue.seatIds.length });
     case 'NEGATIVE_POOL':
       return t('issue.NEGATIVE_POOL', { amt: formatRupees(issue.shortfallPaise) });
-    case 'FIXED_EXCEEDS_POOL':
-      return t('issue.FIXED_EXCEEDS_POOL', { amt: formatRupees(issue.excessPaise) });
     default:
-      return t(`issue.${issue.code}` as StringKey);
+      return t('issue.INVALID_INPUT');
   }
 }
 
-/** Per-member breakdown, बँड rows and the conservation check. */
-export function SettlementBreakdown({ bundle, payroll, onTapSeat }: { bundle: GigBundle; payroll: PayrollResult; onTapSeat?: (seatId: string) => void }) {
+/** The band's three lines, as on the paper register: बँड 1 (row 30), बँड 2 (row 31), बँड फंड. */
+export function bandLines(p: PayrollResult, t: (k: StringKey) => string) {
+  return [
+    { key: 'b1', row: 30, label: t('band.one'), amount: p.band1Paise, hint: t('band.fullShare') },
+    { key: 'b2', row: 31, label: t('band.two'), amount: p.band2Paise, hint: t('band.fullShare') },
+    { key: 'fund', row: null, label: t('band.fund'), amount: p.bandFundPaise, hint: t('band.fundHint') },
+  ];
+}
+
+/** Per-member breakdown, the band's lines and the conservation check. */
+export function SettlementBreakdown({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollResult }) {
   const { t } = useI18n();
   const names = useSeatNames(bundle);
   const seatById = new Map(bundle.seats.map((s) => [s.id, s]));
-  const musicians = payroll.memberPayoutsPaise; // every member line: pool shares + flat fees + locked
-  const balanced = musicians + payroll.bandFundPaise + payroll.expensesPaise === payroll.inflowPaise;
+  const balanced = payroll.memberPayoutsPaise + payroll.bandTotalPaise + payroll.expensesPaise === payroll.inflowPaise;
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between px-1 text-[12.5px] font-semibold text-muted">
@@ -52,34 +52,22 @@ export function SettlementBreakdown({ bundle, payroll, onTapSeat }: { bundle: Gi
         <span>{t('sum.amount')}</span>
       </div>
       <ul className="divide-y divide-hairline overflow-hidden rounded-[16px] border border-hairline bg-card">
-        {payroll.lines.map((l) => {
-          const seat = seatById.get(l.seatId);
-          return (
-            <li key={l.seatId}>
-              <button
-                type="button"
-                disabled={!onTapSeat}
-                onClick={() => onTapSeat?.(l.seatId)}
-                className="flex min-h-12 w-full items-center gap-3 px-3 text-left active:bg-fill disabled:active:bg-transparent"
-              >
-                <span className="num w-6 text-[12px] text-muted">{seat?.sr_no}</span>
-                <span className="deva min-w-0 flex-1 break-words text-[15px] leading-snug">{names.get(l.seatId)}</span>
-                <span className="num w-[86px] text-right text-[13px] text-muted-strong">
-                  {l.kind === 'flat_fee' ? t('guest.flat') : formatAttendance(l.attendanceNum, l.attendanceDen)}
-                </span>
-                <span className={cn('num flex w-[84px] items-center justify-end gap-1 text-right text-[15px] font-semibold', l.kind === 'locked' && 'text-primary')}>
-                  {l.kind === 'locked' ? <Lock className="h-3.5 w-3.5" /> : null}
-                  {formatRupees(l.amountPaise)}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-        {payroll.bandRowsPaise.map((amt, i) => (
-          <li key={`band-${i}`} className="flex min-h-12 items-center gap-3 bg-band-soft/40 px-3">
-            <span className="num w-6 text-[12px] text-muted">{30 + i}</span>
-            <span className="deva flex-1 text-[15px] font-semibold text-band">{bundle.gig.band_share_count > 0 ? 'बँड' : t('reg.leftover')}</span>
-            <span className="num text-[15px] font-semibold text-band">{formatRupees(amt)}</span>
+        {payroll.lines.map((l) => (
+          <li key={l.seatId} className="flex min-h-12 items-center gap-3 px-3">
+            <span className="num w-6 text-[12px] text-muted">{seatById.get(l.seatId)?.sr_no}</span>
+            <span className="deva min-w-0 flex-1 break-words text-[15px] leading-snug">{names.get(l.seatId)}</span>
+            <span className="num w-[56px] text-right text-[13px] text-muted-strong">{l.marked ? formatPercent(l.percentBp) : '—'}</span>
+            <span className="num w-[84px] text-right text-[15px] font-semibold">{formatRupees(l.amountPaise)}</span>
+          </li>
+        ))}
+        {bandLines(payroll, t).map((b) => (
+          <li key={b.key} className="flex min-h-12 items-center gap-3 bg-band-soft/40 px-3">
+            <span className="num w-6 text-[12px] text-muted">{b.row ?? ''}</span>
+            <span className="min-w-0 flex-1">
+              <span className="deva block text-[15px] font-semibold text-band">{b.label}</span>
+              <span className="block text-[12px] text-muted">{b.hint}</span>
+            </span>
+            <span className="num text-[15px] font-semibold text-band">{formatRupees(b.amount)}</span>
           </li>
         ))}
       </ul>
@@ -90,20 +78,15 @@ export function SettlementBreakdown({ bundle, payroll, onTapSeat }: { bundle: Gi
         <Row label={t('money.net')} value={payroll.netPoolPaise} strong />
         <div className="my-1 h-px bg-hairline-strong" />
         <Row label={t('sum.musicians')} value={payroll.memberPayoutsPaise} />
-        <Row label={t('sum.bandShares')} value={payroll.bandSharesPaise} />
-        {payroll.unclaimedPaise ? <Row label={t('sum.unclaimed')} value={payroll.unclaimedPaise} /> : null}
-        <Row label={t('sum.rounding')} value={payroll.roundingRemainderPaise} />
+        <Row label={`${t('band.one')} + ${t('band.two')}`} value={payroll.band1Paise + payroll.band2Paise} />
+        <Row label={t('band.fund')} value={payroll.bandFundPaise} />
         <div className="my-1 h-px bg-hairline-strong" />
-        <Row label={t('sum.bandFund')} value={payroll.bandFundPaise} strong />
-        {payroll.flatFeesPaise ? <Row label={t('sum.flat')} value={payroll.flatFeesPaise} /> : null}
-        {payroll.lockedPaise ? <Row label={t('sum.locked')} value={payroll.lockedPaise} /> : null}
+        <Row label={t('band.total')} value={payroll.bandTotalPaise} strong />
         <p className={cn('flex items-center gap-1.5 pt-1.5 text-[13px] font-medium', balanced ? 'text-present-fg' : 'text-danger')}>
           {balanced ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
           {t('sum.check')}
         </p>
-        <p className="text-[12px] text-muted">
-          {t(`sum.mode.${bundle.gig.split_mode}`)} · {bundle.gig.rounding_unit_paise === 1000 ? t('sum.rounding10') : t('sum.rounding1')}
-        </p>
+        <p className="text-[12px] text-muted">{bundle.gig.rounding_unit_paise === 1000 ? t('sum.rounding10') : t('sum.rounding1')}</p>
       </dl>
     </div>
   );
@@ -112,13 +95,13 @@ export function SettlementBreakdown({ bundle, payroll, onTapSeat }: { bundle: Gi
 function Row({ label, value, strong }: { label: string; value: number; strong?: boolean }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <dt className={cn('text-muted-strong', strong && 'font-semibold text-ink')}>{label}</dt>
+      <dt className={cn('deva text-muted-strong', strong && 'font-semibold text-ink')}>{label}</dt>
       <dd className={cn('num', strong ? 'text-[16px] font-bold text-band' : 'font-medium', value < 0 && 'text-absent-fg')}>{value < 0 ? `−${formatRupees(-value)}` : formatRupees(value)}</dd>
     </div>
   );
 }
 
-/** Per-gig choices: the band's cut, rounding and unplayed time. Saved on the gig (draft / reopened only). */
+/** Rounding is the only per-order money choice; Band 1 and Band 2 are always included. */
 export function IncludedCard({ bundle, locked }: { bundle: GigBundle; locked: boolean }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -131,92 +114,50 @@ export function IncludedCard({ bundle, locked }: { bundle: GigBundle; locked: bo
       toast.show(t(errorKey(e)), { tone: 'error' });
     }
   };
-  const n = gig.band_share_count;
   return (
     <section className="card p-4">
       <h3 className="text-[15px] font-semibold text-ink">{t('inc.title')}</h3>
+      <p className="deva mt-1 text-[13px] leading-snug text-muted-strong">{t('band.always')}</p>
       {locked ? <p className="mt-1 text-[13px] text-muted">{t('inc.lockedNote')}</p> : null}
-      <div className={cn('mt-3 space-y-4', locked && 'pointer-events-none opacity-60')}>
-        <div>
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="deva text-[14.5px] font-semibold text-ink">{t('inc.bandCut')}</p>
-              <p className="text-[12.5px] text-muted">{n === 0 ? t('inc.noCut') : n === 1 ? t('inc.share1') : t('inc.shares', { n })}</p>
-            </div>
-            <Stepper value={n} min={0} max={6} onChange={(v) => void save({ band_share_count: v })} />
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {[0, 1, 2].map((v) => (
-              <Chip key={v} selected={n === v} onClick={() => void save({ band_share_count: v })}>
-                {v === 0 ? t('inc.noCut') : v === 1 ? t('inc.share1') : t('inc.shares', { n: v })}
-              </Chip>
-            ))}
-          </div>
-          <p className="mt-2 text-[12.5px] leading-snug text-muted">{t('inc.bandCutHint')}</p>
-        </div>
-        <div>
-          <p className="mb-1.5 text-[14.5px] font-semibold text-ink">{t('inc.rounding')}</p>
-          <Segmented
-            size="sm"
-            value={String(gig.rounding_unit_paise) as '1000' | '100'}
-            onChange={(v) => void save({ rounding_unit_paise: Number(v) as 100 | 1000 })}
-            options={[
-              { value: '1000', label: '₹10' },
-              { value: '100', label: '₹1' },
-            ]}
-          />
-          <p className="mt-1.5 text-[12.5px] leading-snug text-muted">{t('inc.roundingHint')}</p>
-        </div>
-        <div>
-          <p className="mb-1.5 text-[14.5px] font-semibold text-ink">{t('inc.unplayed')}</p>
-          <Segmented
-            size="sm"
-            value={gig.split_mode}
-            onChange={(v) => void save({ split_mode: v })}
-            options={[
-              { value: 'pool_split', label: t('sum.mode.pool_split') },
-              { value: 'fixed_per_head', label: t('sum.mode.fixed_per_head') },
-            ]}
-          />
-          <p className="mt-1.5 text-[12.5px] leading-snug text-muted">{gig.split_mode === 'pool_split' ? t('set.split.poolHint') : t('set.split.fixedHint')}</p>
-        </div>
+      <div className={cn('mt-4', locked && 'pointer-events-none opacity-60')}>
+        <p className="mb-1.5 text-[14.5px] font-semibold text-ink">{t('inc.rounding')}</p>
+        <Segmented
+          size="sm"
+          value={String(gig.rounding_unit_paise) as '1000' | '100'}
+          onChange={(v) => void save({ rounding_unit_paise: Number(v) as 100 | 1000 })}
+          options={[
+            { value: '1000', label: '₹10' },
+            { value: '100', label: '₹1' },
+          ]}
+        />
+        <p className="mt-1.5 text-[12.5px] leading-snug text-muted">{t('inc.roundingHint')}</p>
       </div>
     </section>
   );
 }
 
-const shares = (units: number, totalWeight: number) => {
-  const v = totalWeight > 0 ? units / (1000 * totalWeight) : 0;
+const sharesText = (bp: number) => {
+  const v = bp / 10000;
   return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, '');
 };
 
-/** Step-by-step explanation with this gig's real numbers. */
+/** Step-by-step explanation with this order's real numbers. */
 export function HowCalculated({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollResult }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const p = payroll;
-  const fixed = p.flatFeesPaise + p.lockedPaise;
-  const T = shares(p.totalUnits, p.totalWeight);
+  const T = sharesText(p.totalUnits);
   const steps: { label: string; value: string; note?: string; strong?: boolean }[] = [
     { label: t('how.moneyIn'), value: formatRupees(p.inflowPaise) },
     { label: t('how.minusExpenses'), value: `−${formatRupees(p.expensesPaise)}` },
     { label: t('how.toShare'), value: formatRupees(p.netPoolPaise), strong: true },
-    ...(fixed ? [{ label: t('how.minusFixed'), value: `−${formatRupees(fixed)}` }, { label: t('how.pool'), value: formatRupees(p.poolPaise), strong: true }] : []),
     {
       label: t('how.oneShare'),
       value: formatRupees(p.perFullSharePaise),
-      note: `${t('how.shares', { m: shares(p.musicianUnits, p.totalWeight), b: shares(p.bandUnits, p.totalWeight), t: T })} · ${t('how.oneShareNote', { pool: formatRupees(p.poolPaise), t: T, r: bundle.gig.rounding_unit_paise / 100 })}`,
+      note: `${t('how.shares', { m: sharesText(p.musicianUnits), b: sharesText(p.bandUnits), t: T })} · ${t('how.oneShareNote', { pool: formatRupees(Math.max(0, p.netPoolPaise)), t: T, r: bundle.gig.rounding_unit_paise / 100 })}`,
     },
-    {
-      label: t('how.bandFund'),
-      value: formatRupees(p.bandFundPaise),
-      strong: true,
-      note: t('how.bandFundParts', {
-        shares: formatRupees(p.bandSharesPaise),
-        left: formatRupees(p.roundingRemainderPaise),
-        unclaimed: p.unclaimedPaise ? t('how.unclaimedPart', { amt: formatRupees(p.unclaimedPaise) }) : '',
-      }),
-    },
+    { label: `${t('band.one')} + ${t('band.two')}`, value: formatRupees(p.band1Paise + p.band2Paise), note: t('band.fullShare') },
+    { label: t('band.fund'), value: formatRupees(p.bandFundPaise), strong: true, note: t('band.fundHint') },
   ];
   return (
     <section className="card overflow-hidden">
@@ -236,16 +177,13 @@ export function HowCalculated({ bundle, payroll }: { bundle: GigBundle; payroll:
               {steps.map((s, i) => (
                 <li key={i} className={cn('rounded-xl px-3 py-2', s.strong ? 'bg-primary-soft/60' : 'bg-fill/60')}>
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className={cn('text-[14px]', s.strong ? 'font-semibold text-ink' : 'text-muted-strong')}>{s.label}</span>
+                    <span className={cn('deva text-[14px]', s.strong ? 'font-semibold text-ink' : 'text-muted-strong')}>{s.label}</span>
                     <span className={cn('num shrink-0 text-[15px]', s.strong ? 'font-bold text-ink' : 'font-semibold')}>{s.value}</span>
                   </div>
                   {s.note ? <p className="mt-0.5 text-[12.5px] leading-snug text-muted">{s.note}</p> : null}
                 </li>
               ))}
               <li className="px-1 text-[12.5px] leading-snug text-muted">{t('how.eachGets')}</li>
-              <li className="px-1 text-[12.5px] leading-snug text-muted">
-                {bundle.gig.band_share_count > 0 ? t('how.rowsNote', { n: bundle.gig.band_share_count }) : t('how.rowsNoneNote')}
-              </li>
             </ol>
           </motion.div>
         ) : null}
@@ -379,8 +317,7 @@ export function MoneyBoxSheet({ bundle }: { bundle: GigBundle }) {
       <div className="mt-5 pb-4">
         {preview && inflow > 0 ? (
           <>
-            {!locked ? <p className="pb-2 text-[13px] text-muted">{t('sum.locks')}</p> : null}
-            <SettlementBreakdown bundle={bundle} payroll={preview} onTapSeat={locked ? undefined : (seatId) => { void run(save); sheet.swapTo('lock', { seatId }); }} />
+            <SettlementBreakdown bundle={bundle} payroll={preview} />
           </>
         ) : (
           <p className="py-6 text-center text-[14px] text-muted">{t('sum.empty')}</p>
@@ -392,7 +329,7 @@ export function MoneyBoxSheet({ bundle }: { bundle: GigBundle }) {
 
 export function FinalizeSheet({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollResult | null }) {
   const sheet = useSheet('finalize');
-  const { t, pick } = useI18n();
+  const { t } = useI18n();
   const toast = useToast();
   const online = useOnline();
   const { state } = useAuth();
@@ -400,9 +337,9 @@ export function FinalizeSheet({ bundle, payroll }: { bundle: GigBundle; payroll:
   const [busy, setBusy] = useState(false);
   if (!payroll) return <Sheet open={false} onClose={sheet.close} title="">{null}</Sheet>;
 
-  const unmarked = payroll.issues.some((i) => i.code === 'UNMARKED' || i.code === 'NO_SESSIONS');
+  const unmarked = payroll.issues.some((i) => i.code === 'UNMARKED');
   const money = payroll.inflowPaise > 0;
-  const balanced = !payroll.issues.some((i) => i.code === 'NEGATIVE_POOL' || i.code === 'FIXED_EXCEEDS_POOL' || i.code === 'NO_UNITS' || i.code === 'DOUBLE_PRESENT' || i.code === 'INVALID_INPUT');
+  const balanced = !payroll.issues.some((i) => i.code === 'NEGATIVE_POOL' || i.code === 'INVALID_INPUT');
   const net = isDemo || online;
   const ready = payroll.canFinalize && money && net;
   const checks: { ok: boolean; label: string }[] = [
@@ -464,7 +401,7 @@ export function FinalizeSheet({ bundle, payroll }: { bundle: GigBundle; payroll:
           {payroll.issues.map((iss, i) => (
             <li key={i} className="flex items-start gap-2.5 rounded-[14px] bg-warning-bg px-3.5 py-2.5 text-[14px] text-warning-fg">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              {issueText(iss, bundle, t, pick)}
+              {issueText(iss, t)}
             </li>
           ))}
         </ul>

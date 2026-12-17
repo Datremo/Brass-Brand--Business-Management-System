@@ -7,10 +7,10 @@ import { signedCashAmount, type CashKind, type LedgerEntry, type PaymentMethod }
 import { DEFAULT_CEREMONIES, DEFAULT_INSTRUMENTS, KOLI_RAJA_ROSTER } from '@/lib/roster-seed';
 import { todayISO } from '@/lib/utils';
 import { db, pkOf } from './db';
-import { currentAttendance, seatHasMarks } from './gig-model';
+import { BAND_SHARES, isPercentStep } from '@/lib/payroll';
 import { AppError, DEVICE_ID, getCtx, hlc, notifyWrite, requireAdmin } from './session';
 import type {
-  Assignment, AttendanceLog, AttendanceStatus, Band, CeremonyType, Gig, GigFinancials, GigSession, Instrument, Member,
+  Assignment, Band, CeremonyType, Gig, GigFinancials, Instrument, Member,
   SyncedTable,
 } from './types';
 
@@ -72,7 +72,7 @@ export async function createLocalBand(bandId: string, email: string): Promise<vo
   });
 }
 
-export async function updateBand(fields: Partial<Pick<Band, 'name_mr' | 'name_en' | 'band_share_count' | 'rounding_unit_paise' | 'split_mode' | 'season_start_month' | 'onboarded_at' | 'register_prefs'>>) {
+export async function updateBand(fields: Partial<Pick<Band, 'name_mr' | 'name_en' | 'rounding_unit_paise' | 'season_start_month' | 'onboarded_at' | 'register_prefs'>>) {
   const c = requireAdmin();
   await tx(() => patchRow('bands', c.bandId, fields));
 }
@@ -202,20 +202,16 @@ export interface NewGigInput {
   route_from: string;
   route_to: string;
   ceremony_type_ids: string[];
-  attendance_mode: 'sessions' | 'direct';
-  weight_mode: 'equal' | 'custom';
-  sessions: { label_mr: string; label_en: string | null; weight: number }[];
   memberIds: string[];
 }
 
 async function seatRowFor(gigId: string, member: Member, instruments: Map<string, Instrument>, sr: number, extra: Partial<Assignment> = {}): Promise<Assignment> {
   const t = nowIso();
-  const isFlat = member.member_type === 'guest' && member.default_flat_fee_paise != null;
   return {
     id: uuidv7(), band_id: getCtx().bandId, gig_id: gigId, member_id: member.id, sr_no: sr,
     instrument_id: member.instrument_id, instrument_name_snapshot: instruments.get(member.instrument_id)?.name_mr ?? null,
-    name_snapshot: member.display_name_mr, share_weight: member.share_weight, pay_mode: isFlat ? 'flat_fee' : 'pool_share',
-    flat_fee_paise: isFlat ? member.default_flat_fee_paise : null, prorate_flat_fee: false, replaces_assignment_id: null,
+    name_snapshot: member.display_name_mr, share_weight: 1, pay_mode: 'pool_share',
+    flat_fee_paise: null, prorate_flat_fee: false, replaces_assignment_id: null,
     direct_percent_bp: null, locked_amount_paise: null, removed_at: null, created_at: t, updated_at: t, field_hlc: {}, ...extra,
   };
 }
@@ -234,18 +230,14 @@ export async function createGig(input: NewGigInput): Promise<string> {
     const t = nowIso();
     await insertRow('gigs', {
       id: gigId, band_id: c.bandId, gig_date: input.gig_date, title: input.title?.trim().slice(0, 120) || null, route_from: input.route_from.trim() || null, route_to: input.route_to.trim() || null,
-      ceremony_type_ids: input.ceremony_type_ids, attendance_mode: input.attendance_mode, weight_mode: input.weight_mode,
-      band_share_count: band.band_share_count, rounding_unit_paise: band.rounding_unit_paise, split_mode: band.split_mode,
+      ceremony_type_ids: input.ceremony_type_ids, attendance_mode: 'direct', weight_mode: 'equal',
+      band_share_count: BAND_SHARES, rounding_unit_paise: band.rounding_unit_paise, split_mode: 'pool_split',
       status: 'draft', revision: 0, content_version: 0, notes: null, deleted_at: null, created_by_email: c.email, created_at: t, updated_at: t, field_hlc: {},
     } satisfies Gig);
     await insertRow('gig_financials', {
       gig_id: gigId, band_id: c.bandId, total_call_paise: 0, tips_other_paise: 0, bus_fare_paise: 0, other_expense_paise: 0,
       other_expense_note: null, created_at: t, updated_at: t, field_hlc: {},
     } satisfies GigFinancials);
-    let order = 0;
-    for (const s of input.attendance_mode === 'sessions' ? input.sessions : []) {
-      await insertRow('gig_sessions', { ...base(), id: uuidv7(), gig_id: gigId, label_mr: s.label_mr, label_en: s.label_en, sort_order: order++, weight: Math.max(1, Math.round(s.weight)), deleted_at: null } satisfies GigSession);
-    }
     const instruments = new Map((await db.instruments.where('band_id').equals(c.bandId).toArray()).map((i) => [i.id, i]));
     const members = (await db.members.bulkGet(input.memberIds)).filter((m): m is Member => !!m);
     let guestSr = 32;
@@ -260,7 +252,6 @@ export async function createGig(input: NewGigInput): Promise<string> {
 export async function duplicateGig(sourceId: string): Promise<string> {
   const g = await db.gigs.get(sourceId);
   if (!g) throw new AppError('NOT_FOUND');
-  const sessions = (await db.gig_sessions.where('gig_id').equals(sourceId).toArray()).filter((s) => !s.deleted_at).sort((a, b) => a.sort_order - b.sort_order);
   const seats = (await db.gig_roster_assignments.where('gig_id').equals(sourceId).toArray()).filter((s) => !s.removed_at && !s.replaces_assignment_id);
   const members = await db.members.bulkGet(seats.map((s) => s.member_id));
   return createGig({
@@ -269,14 +260,11 @@ export async function duplicateGig(sourceId: string): Promise<string> {
     route_from: g.route_from ?? '',
     route_to: g.route_to ?? '',
     ceremony_type_ids: g.ceremony_type_ids,
-    attendance_mode: g.attendance_mode,
-    weight_mode: g.weight_mode,
-    sessions: sessions.map((s) => ({ label_mr: s.label_mr, label_en: s.label_en, weight: s.weight })),
     memberIds: members.filter((m): m is Member => !!m && !m.archived_at).map((m) => m.id),
   });
 }
 
-export async function updateGig(id: string, fields: Partial<Pick<Gig, 'gig_date' | 'title' | 'route_from' | 'route_to' | 'ceremony_type_ids' | 'attendance_mode' | 'weight_mode' | 'notes' | 'band_share_count' | 'rounding_unit_paise' | 'split_mode'>>) {
+export async function updateGig(id: string, fields: Partial<Pick<Gig, 'gig_date' | 'title' | 'route_from' | 'route_to' | 'ceremony_type_ids' | 'notes' | 'rounding_unit_paise'>>) {
   await tx(async () => {
     await assertGigEditable(id);
     await patchRow('gigs', id, fields);
@@ -288,35 +276,6 @@ export async function deleteDraftGig(id: string) {
     const g = await assertGigEditable(id);
     if (g.revision > 0) throw new AppError('GIG_HAS_HISTORY');
     await patchRow('gigs', id, { deleted_at: nowIso() });
-  });
-}
-
-// ─── Sessions ───────────────────────────────────────────────────────────────
-
-export async function addSession(gigId: string, label_mr: string, label_en: string | null, weight = 1) {
-  await tx(async () => {
-    await assertGigEditable(gigId);
-    const all = await db.gig_sessions.where('gig_id').equals(gigId).toArray();
-    const order = all.reduce((m, s) => Math.max(m, s.sort_order), -1) + 1;
-    await insertRow('gig_sessions', { ...base(), id: uuidv7(), gig_id: gigId, label_mr, label_en, sort_order: order, weight, deleted_at: null } satisfies GigSession);
-  });
-}
-
-export async function updateSession(id: string, fields: Partial<Pick<GigSession, 'label_mr' | 'label_en' | 'weight' | 'sort_order'>>) {
-  await tx(async () => {
-    const s = await db.gig_sessions.get(id);
-    if (!s) throw new AppError('NOT_FOUND');
-    await assertGigEditable(s.gig_id);
-    await patchRow('gig_sessions', id, fields);
-  });
-}
-
-export async function removeSession(id: string) {
-  await tx(async () => {
-    const s = await db.gig_sessions.get(id);
-    if (!s) throw new AppError('NOT_FOUND');
-    await assertGigEditable(s.gig_id);
-    await patchRow('gig_sessions', id, { deleted_at: nowIso() });
   });
 }
 
@@ -343,14 +302,12 @@ export async function removeSeat(seatId: string) {
     const seat = await db.gig_roster_assignments.get(seatId);
     if (!seat) throw new AppError('NOT_FOUND');
     await assertGigEditable(seat.gig_id);
-    const logs = await db.session_attendance_logs.where('gig_id').equals(seat.gig_id).toArray();
-    if (seatHasMarks(logs, seatId)) throw new AppError('SEAT_HAS_MARKS');
+    if (seat.direct_percent_bp != null) throw new AppError('SEAT_HAS_MARKS');
     await patchRow('gig_roster_assignments', seatId, { removed_at: nowIso() });
   });
 }
 
-export async function updateSeat(seatId: string, fields: Partial<Pick<Assignment, 'pay_mode' | 'flat_fee_paise' | 'prorate_flat_fee' | 'locked_amount_paise' | 'direct_percent_bp' | 'share_weight'>>) {
-  if ('share_weight' in fields) requireAdmin();
+export async function updateSeat(seatId: string, fields: Partial<Pick<Assignment, 'direct_percent_bp'>>) {
   await tx(async () => {
     const seat = await db.gig_roster_assignments.get(seatId);
     if (!seat) throw new AppError('NOT_FOUND');
@@ -359,58 +316,34 @@ export async function updateSeat(seatId: string, fields: Partial<Pick<Assignment
   });
 }
 
-// ─── Roll call (append-only events) ─────────────────────────────────────────
+// ─── Attendance (percentage per musician) ──────────────────────────────────
 
-export interface Mark {
-  sessionId: string;
+export interface PercentMark {
   seatId: string;
-  status: AttendanceStatus;
+  bp: number | null;
 }
 
-export async function markAttendance(gigId: string, marks: Mark[]): Promise<Mark[]> {
-  const c = getCtx();
-  let previous: Mark[] = [];
+/** Set several musicians' attendance at once. Returns the previous values, for Undo. */
+export async function setPercents(gigId: string, marks: PercentMark[]): Promise<PercentMark[]> {
+  let previous: PercentMark[] = [];
   await tx(async () => {
     await assertGigEditable(gigId);
-    const cells = currentAttendance(await db.session_attendance_logs.where('gig_id').equals(gigId).toArray());
-    previous = marks.map((m) => ({ ...m, status: cells.get(`${m.sessionId}|${m.seatId}`)?.status ?? 'unmarked' }));
+    const seats = new Map((await db.gig_roster_assignments.where('gig_id').equals(gigId).toArray()).map((s) => [s.id, s]));
+    previous = marks.map((m) => ({ seatId: m.seatId, bp: seats.get(m.seatId)?.direct_percent_bp ?? null }));
     for (const m of marks) {
-      await insertRow('session_attendance_logs', {
-        id: uuidv7(), band_id: c.bandId, gig_id: gigId, session_id: m.sessionId, assignment_id: m.seatId, status: m.status,
-        hlc: hlc.now(), device_id: DEVICE_ID, recorded_by_email: c.email, recorded_at: nowIso(),
-      } satisfies AttendanceLog);
+      if (m.bp != null && !isPercentStep(m.bp)) throw new AppError('INVALID_PERCENT');
+      if (!seats.has(m.seatId)) throw new AppError('NOT_FOUND');
+      await patchRow('gig_roster_assignments', m.seatId, { direct_percent_bp: m.bp });
     }
   });
   return previous;
 }
 
-export type CancelScope = 'session' | 'onward' | 'gig';
-
-/** Non-destructive cancellation. Returns the session ids that were cancelled. */
-export async function cancelSeat(gigId: string, seatId: string, scope: CancelScope, fromSessionId: string | null): Promise<string[]> {
-  const sessions = (await db.gig_sessions.where('gig_id').equals(gigId).toArray()).filter((s) => !s.deleted_at).sort((a, b) => a.sort_order - b.sort_order);
-  const fromIdx = Math.max(0, sessions.findIndex((s) => s.id === fromSessionId));
-  const target = scope === 'gig' ? sessions : scope === 'onward' ? sessions.slice(fromIdx) : sessions.filter((s) => s.id === fromSessionId);
-  await markAttendance(gigId, target.map((s) => ({ sessionId: s.id, seatId, status: 'cancelled' })));
-  return target.map((s) => s.id);
-}
-
-/** Undo a cancellation: every session where the seat is cancelled goes back to "not marked" for roll call. */
-export async function restoreSeat(gigId: string, seatId: string): Promise<number> {
-  const logs = (await db.session_attendance_logs.where('gig_id').equals(gigId).toArray()).filter((l) => l.assignment_id === seatId);
-  const latest = new Map<string, AttendanceLog>();
-  for (const l of logs) {
-    const cur = latest.get(l.session_id);
-    if (!cur || l.hlc > cur.hlc) latest.set(l.session_id, l);
-  }
-  const cancelled = [...latest.values()].filter((l) => l.status === 'cancelled');
-  if (!cancelled.length) return 0;
-  await markAttendance(gigId, cancelled.map((l) => ({ sessionId: l.session_id, seatId, status: 'unmarked' })));
-  return cancelled.length;
-}
-
-/** Seat a replacement who is credited exactly for the cancelled sessions. */
-export async function assignReplacement(gigId: string, originalSeatId: string, memberId: string, cancelledSessionIds: string[]): Promise<string> {
+/**
+ * Seat a replacement under the original musician. The original keeps the % they played
+ * (0% if not marked yet); the replacement gets their own % on the roll call.
+ */
+export async function assignReplacement(gigId: string, originalSeatId: string, memberId: string): Promise<string> {
   const c = getCtx();
   let newSeatId = '';
   await tx(async () => {
@@ -425,14 +358,7 @@ export async function assignReplacement(gigId: string, originalSeatId: string, m
     const seat = await seatRowFor(gigId, member, instruments, sr, { replaces_assignment_id: originalSeatId });
     newSeatId = seat.id;
     await insertRow('gig_roster_assignments', seat as unknown as AnyRow);
-    const sessions = (await db.gig_sessions.where('gig_id').equals(gigId).toArray()).filter((s) => !s.deleted_at);
-    const covered = new Set(cancelledSessionIds);
-    for (const s of sessions) {
-      await insertRow('session_attendance_logs', {
-        id: uuidv7(), band_id: c.bandId, gig_id: gigId, session_id: s.id, assignment_id: seat.id,
-        status: covered.has(s.id) ? 'present' : 'absent', hlc: hlc.now(), device_id: DEVICE_ID, recorded_by_email: c.email, recorded_at: nowIso(),
-      } satisfies AttendanceLog);
-    }
+    if (original.direct_percent_bp == null) await patchRow('gig_roster_assignments', originalSeatId, { direct_percent_bp: 0 });
   });
   return newSeatId;
 }

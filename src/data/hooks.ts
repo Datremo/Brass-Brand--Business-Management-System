@@ -4,7 +4,7 @@ import { balancesByMember, bandFundBalance, type Balance } from '@/lib/ledger';
 import { computePayroll, type PayrollResult } from '@/lib/payroll';
 import { db } from './db';
 import { loadGigBundle, getSyncEngine } from './finalize';
-import { currentAttendance, toPayrollInput, type GigBundle } from './gig-model';
+import { toPayrollInput, type GigBundle } from './gig-model';
 import { maybeCtx } from './session';
 import type { SyncStatus } from './sync';
 import type { AuditLog, Band, CeremonyType, Gig, GigFinancials, GigSettlement, GigSettlementLine, Instrument, LedgerEntry, Member, Operator } from './types';
@@ -48,9 +48,8 @@ export interface GigListItem {
   gig: Gig;
   financials: GigFinancials | undefined;
   seatCount: number;
-  sessionCount: number;
-  /** open gigs: sessions in which every seat is marked (direct mode: seats with a %) */
-  sessionsDone: number;
+  /** musicians with an attendance % set */
+  marked: number;
   netPaise: number;
 }
 
@@ -58,33 +57,17 @@ export function useGigList(): GigListItem[] | undefined {
   return useLiveQuery(async () => {
     const gigs = (await db.gigs.where('band_id').equals(bandId()).toArray()).filter((g) => !g.deleted_at);
     const ids = gigs.map((g) => g.id);
-    const openIds = gigs.filter((g) => g.status === 'draft' || g.status === 'reopened').map((g) => g.id);
-    const [fins, seats, sessions, logs] = await Promise.all([
-      db.gig_financials.bulkGet(ids),
-      db.gig_roster_assignments.where('gig_id').anyOf(ids).toArray(),
-      db.gig_sessions.where('gig_id').anyOf(ids).toArray(),
-      db.session_attendance_logs.where('gig_id').anyOf(openIds).toArray(),
-    ]);
-    const cells = currentAttendance(logs);
+    const [fins, seats] = await Promise.all([db.gig_financials.bulkGet(ids), db.gig_roster_assignments.where('gig_id').anyOf(ids).toArray()]);
     return gigs
       .map((gig, i) => {
         const f = fins[i];
         const gigSeats = seats.filter((s) => s.gig_id === gig.id && !s.removed_at);
-        const gigSessions = sessions.filter((s) => s.gig_id === gig.id && !s.deleted_at);
-        let sessionsDone = 0;
-        if (gig.attendance_mode === 'direct') {
-          sessionsDone = gigSeats.length > 0 && gigSeats.every((s) => s.direct_percent_bp != null) ? 1 : 0;
-        } else {
-          for (const sess of gigSessions) {
-            if (gigSeats.length > 0 && gigSeats.every((seat) => (cells.get(`${sess.id}|${seat.id}`)?.status ?? 'unmarked') !== 'unmarked')) sessionsDone++;
-          }
-        }
+        const marked = gigSeats.filter((s) => s.direct_percent_bp != null).length;
         return {
           gig,
           financials: f,
           seatCount: gigSeats.length,
-          sessionCount: gigSessions.length,
-          sessionsDone,
+          marked,
           netPaise: f ? f.total_call_paise + f.tips_other_paise - f.bus_fare_paise - f.other_expense_paise : 0,
         };
       })

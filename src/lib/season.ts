@@ -18,6 +18,12 @@ export function monthOf(dateIso: string): Period {
   return { from: iso(y, m), to: m === 12 ? iso(y + 1, 1) : iso(y, m + 1) };
 }
 
+/** Calendar year (1 Jan – 31 Dec). */
+export function yearOf(dateIso: string): Period {
+  const y = Number(dateIso.slice(0, 4));
+  return { from: iso(y, 1), to: iso(y + 1, 1) };
+}
+
 export function inPeriod(dateIso: string, p: Period | null): boolean {
   return !p || (dateIso >= p.from && dateIso < p.to);
 }
@@ -27,7 +33,7 @@ export function seasonLabel(startYear: number): { from: string; to: string } {
   return { from: String(startYear), to: String(startYear + 1).slice(2) };
 }
 
-export type PeriodKind = 'day' | 'month' | 'season' | 'range' | 'all';
+export type PeriodKind = 'day' | 'month' | 'year' | 'season' | 'range' | 'all';
 
 const addDays = (dateIso: string, n: number) => {
   const [y, m, d] = dateIso.split('-').map(Number) as [number, number, number];
@@ -51,6 +57,8 @@ export function periodFor(kind: PeriodKind, anchor: string, range: { from: strin
       return dayOf(anchor);
     case 'month':
       return monthOf(anchor);
+    case 'year':
+      return yearOf(anchor);
     case 'season':
       return seasonOf(anchor, startMonth);
     case 'range':
@@ -68,6 +76,7 @@ export function shiftAnchor(kind: PeriodKind, anchor: string, dir: -1 | 1, start
     const d = new Date(Date.UTC(y, m - 1 + dir, 1));
     return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-01`;
   }
+  if (kind === 'year') return iso(y + dir, 1);
   const s = seasonOf(anchor, startMonth);
   return iso(s.startYear + dir, startMonth);
 }

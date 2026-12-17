@@ -4,7 +4,7 @@ import { ChevronRight, Search, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useSheet } from '@/components/ui/sheet';
 import { MemberEditSheet } from '@/features/settings/MemberEditSheet';
-import { AppHeader } from '@/components/AppHeader';
+import { BrandBar, PageHero } from '@/components/PageTop';
 import { LedgerArt } from '@/components/Art';
 import { Card, Chip, EmptyState, Pill, Skeleton } from '@/components/ui/controls';
 import { Input } from '@/components/ui/field';
@@ -76,18 +76,18 @@ export function PeopleList() {
 
   return (
     <>
-      <AppHeader
-        large
+      <BrandBar />
+      <PageHero
         title={t('ppl.title')}
         subtitle={members ? t('ppl.sub', { n: active }) : undefined}
-        right={
-          <Button size="sm" onClick={() => addSheet.open({})} className="mr-1">
+        action={
+          <Button size="sm" onClick={() => addSheet.open({})}>
             <UserPlus className="h-4 w-4" />
             <span className="hidden sm:inline">{t('ppl.add')}</span>
           </Button>
         }
       />
-      <main className="px-safe mx-auto max-w-[640px] lg:max-w-none lg:px-8">
+      <main className="px-safe pb-8 lg:px-8">
         {members === undefined || balances === undefined ? (
           <div className="space-y-3 pt-4">
             <Skeleton className="h-20 rounded-[18px]" />

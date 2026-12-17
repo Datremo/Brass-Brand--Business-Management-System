@@ -1,42 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Ban, CalendarX2, Check, Lock, LockOpen, Plus, Repeat2, Trash2, Undo2, UserPlus, Wallet, X } from 'lucide-react';
+import { Check, LockOpen, Plus, Repeat2, Trash2, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Chip, Segmented, Stepper, Switch } from '@/components/ui/controls';
-import { Field, Input, MoneyInput, Textarea } from '@/components/ui/field';
+import { Chip } from '@/components/ui/controls';
+import { Field, Input, Textarea } from '@/components/ui/field';
 import { Sheet, useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
-import { db } from '@/data/db';
 import { cancelGig, reopenGig } from '@/data/finalize';
-import { currentAttendance, seatHasMarks, type GigBundle } from '@/data/gig-model';
+import type { GigBundle } from '@/data/gig-model';
 import { useCeremonies, useInstruments, useMemberMap, useMembers } from '@/data/hooks';
-import {
-  addCeremonyType, addMember, addSeats, addSession, assignReplacement, cancelSeat, removeSeat, restoreSeat, removeSession, updateGig,
-  updateSeat, updateSession, type CancelScope,
-} from '@/data/repo';
+import { addCeremonyType, addMember, addSeats, assignReplacement, removeSeat, updateGig } from '@/data/repo';
 import type { Member } from '@/data/types';
 import { useI18n } from '@/i18n';
 import { errorKey } from '@/lib/errors';
 import { tick } from '@/lib/haptics';
 import { toneFor } from '@/lib/instrument-colors';
-import { formatRupees } from '@/lib/money';
-import type { PayrollResult } from '@/lib/payroll';
-import { SESSION_PRESETS } from '@/lib/roster-seed';
 import { cn } from '@/lib/utils';
 import { seatName } from './gig-ui';
 import { RouteDatalist } from './NewGigSheet';
 
 export interface SeatActionData {
   seatId: string;
-  sessionId: string | null;
 }
 export interface ReplaceData {
   seatId: string;
-  sessionIds: string[];
 }
 export interface GuestData {
   replaceSeatId?: string;
-  sessionIds?: string[];
 }
 
 function useRun() {
@@ -78,70 +68,23 @@ function ActionRow({ icon, label, hint, onClick, danger, disabled }: { icon: Rea
 export function SeatActionsSheet({ bundle }: { bundle: GigBundle }) {
   const sheet = useSheet<SeatActionData>('seat-actions');
   const { t, pick } = useI18n();
-  const toast = useToast();
   const members = useMemberMap();
   const { run, busy } = useRun();
   const seat = bundle.seats.find((s) => s.id === sheet.data?.seatId);
   if (!seat) return <Sheet open={false} onClose={sheet.close} title="">{null}</Sheet>;
   const name = seatName(seat, members, pick);
-  const sessionMode = bundle.gig.attendance_mode === 'sessions';
-  const marked = seatHasMarks(bundle.logs, seat.id) || seat.direct_percent_bp != null;
-  const cells = currentAttendance(bundle.logs.filter((l) => l.assignment_id === seat.id));
-  const cancelledCount = [...cells.values()].filter((l) => l.status === 'cancelled').length;
+  const marked = seat.direct_percent_bp != null;
   const replacement = bundle.seats.find((s) => s.replaces_assignment_id === seat.id && !s.removed_at);
-
-  const cancel = (scope: CancelScope) =>
-    run(async () => {
-      const ids = await cancelSeat(bundle.gig.id, seat.id, scope, sheet.data?.sessionId ?? null);
-      tick(10);
-      toast.show(t('ra.cancelledToast', { name }));
-      sheet.swapTo('replace', { seatId: seat.id, sessionIds: ids } satisfies ReplaceData);
-    });
 
   return (
     <Sheet open={sheet.isOpen} onClose={sheet.close} title={name} description={seat.instrument_name_snapshot ?? undefined}>
       <div className="space-y-1 pb-2">
-        {cancelledCount > 0 ? (
-          <>
-            <ActionRow
-              icon={<Undo2 className="h-5 w-5" />}
-              label={t('ra.restore')}
-              hint={replacement ? t('ra.restoreHintReplaced', { name: seatName(replacement, members, pick) }) : t('ra.restoreHint', { n: cancelledCount })}
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await restoreSeat(bundle.gig.id, seat.id);
-                  tick(10);
-                  toast.show(t('ra.restoredToast', { name }), { tone: 'success' });
-                  sheet.close();
-                })
-              }
-            />
-            <div className="my-2 h-px bg-hairline" />
-          </>
-        ) : null}
-        {sessionMode ? (
-          <>
-            <ActionRow icon={<Ban className="h-5 w-5" />} label={t('ra.cancelSession')} onClick={() => cancel('session')} disabled={busy || !sheet.data?.sessionId} />
-            <ActionRow icon={<CalendarX2 className="h-5 w-5" />} label={t('ra.cancelOnward')} onClick={() => cancel('onward')} disabled={busy || !sheet.data?.sessionId} />
-            <ActionRow icon={<CalendarX2 className="h-5 w-5" />} label={t('ra.cancelGig')} onClick={() => cancel('gig')} disabled={busy} />
-          </>
-        ) : null}
-        <ActionRow icon={<Repeat2 className="h-5 w-5" />} label={t('ra.replace')} onClick={() => sheet.swapTo('replace', { seatId: seat.id, sessionIds: [] } satisfies ReplaceData)} />
-        <div className="my-2 h-px bg-hairline" />
-        {seat.pay_mode === 'pool_share' ? (
-          <ActionRow icon={<Wallet className="h-5 w-5" />} label={t('ra.payFlat')} onClick={() => sheet.swapTo('fee', { seatId: seat.id })} />
-        ) : (
-          <>
-            <ActionRow icon={<Wallet className="h-5 w-5" />} label={t('fee.title', { name })} hint={formatRupees(seat.flat_fee_paise ?? 0)} onClick={() => sheet.swapTo('fee', { seatId: seat.id })} />
-            <ActionRow icon={<Wallet className="h-5 w-5" />} label={t('ra.payPool')} onClick={() => run(async () => { await updateSeat(seat.id, { pay_mode: 'pool_share' }); sheet.close(); })} />
-          </>
-        )}
-        {seat.locked_amount_paise != null ? (
-          <ActionRow icon={<LockOpen className="h-5 w-5" />} label={t('ra.unlock')} hint={formatRupees(seat.locked_amount_paise)} onClick={() => run(async () => { await updateSeat(seat.id, { locked_amount_paise: null }); sheet.close(); })} />
-        ) : (
-          <ActionRow icon={<Lock className="h-5 w-5" />} label={t('ra.lock')} onClick={() => sheet.swapTo('lock', { seatId: seat.id })} />
-        )}
+        <ActionRow
+          icon={<Repeat2 className="h-5 w-5" />}
+          label={t('ra.replace')}
+          hint={replacement ? t('ra.restoreHintReplaced', { name: seatName(replacement, members, pick) }) : t('ra.replaceHint')}
+          onClick={() => sheet.swapTo('replace', { seatId: seat.id } satisfies ReplaceData)}
+        />
         <div className="my-2 h-px bg-hairline" />
         <ActionRow
           danger
@@ -171,7 +114,6 @@ export function ReplacementSheet({ bundle }: { bundle: GigBundle }) {
   const candidates = (members ?? []).filter((m) => !inGig.has(m.id));
   const same = candidates.filter((m) => m.instrument_id === original?.instrument_id);
   const other = candidates.filter((m) => m.instrument_id !== original?.instrument_id);
-  const sessionNames = bundle.sessions.filter((s) => sheet.data?.sessionIds.includes(s.id)).map((s) => pick(s.label_mr, s.label_en));
   const originalName = original ? seatName(original, memberMap, pick) : '';
   const instName = (id: string) => {
     const i = instruments?.find((x) => x.id === id);
@@ -181,7 +123,7 @@ export function ReplacementSheet({ bundle }: { bundle: GigBundle }) {
   const choose = (m: Member) =>
     run(async () => {
       if (!original || !sheet.data) return;
-      await assignReplacement(bundle.gig.id, original.id, m.id, sheet.data.sessionIds);
+      await assignReplacement(bundle.gig.id, original.id, m.id);
       tick(10);
       toast.show(t('rp.assigned', { name: pick(m.display_name_mr, m.display_name_en), original: originalName }), { tone: 'success' });
       sheet.close();
@@ -206,13 +148,13 @@ export function ReplacementSheet({ bundle }: { bundle: GigBundle }) {
       open={sheet.isOpen}
       onClose={sheet.close}
       title={t('rp.title')}
-      description={original ? t('rp.for', { name: originalName, sessions: sessionNames.join(', ') || '—' }) : undefined}
+      description={original ? t('rp.forPct', { name: originalName }) : undefined}
       footer={
         <div className="flex gap-3">
           <Button variant="secondary" block onClick={sheet.close}>
             {t('rp.leaveEmpty')}
           </Button>
-          <Button variant="soft" block onClick={() => sheet.swapTo('guest', { replaceSeatId: original?.id, sessionIds: sheet.data?.sessionIds ?? [] } satisfies GuestData)}>
+          <Button variant="soft" block onClick={() => sheet.swapTo('guest', { replaceSeatId: original?.id } satisfies GuestData)}>
             <UserPlus className="h-5 w-5" />
             {t('rp.guest')}
           </Button>
@@ -247,22 +189,16 @@ export function GuestSheet({ bundle }: { bundle: GigBundle }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [inst, setInst] = useState<string | null>(null);
-  const [pay, setPay] = useState<'pool' | 'flat'>('flat');
-  const [fee, setFee] = useState(0);
-  const [prorate, setProrate] = useState(false);
 
   useEffect(() => {
     if (!sheet.isOpen) return;
     setName('');
     setPhone('');
-    setFee(0);
-    setPay('flat');
-    setProrate(false);
     const orig = bundle.seats.find((s) => s.id === sheet.data?.replaceSeatId);
     setInst(orig?.instrument_id ?? instruments?.[0]?.id ?? null);
   }, [sheet.isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const valid = name.trim() && inst && (pay === 'pool' || fee > 0);
+  const valid = name.trim() && inst;
 
   return (
     <Sheet
@@ -282,16 +218,10 @@ export function GuestSheet({ bundle }: { bundle: GigBundle }) {
                 instrument_id: inst!,
                 phone,
                 member_type: 'guest',
-                default_flat_fee_paise: pay === 'flat' ? fee : null,
+                default_flat_fee_paise: null,
               });
-              let seatId: string;
-              if (sheet.data?.replaceSeatId) {
-                seatId = await assignReplacement(bundle.gig.id, sheet.data.replaceSeatId, memberId, sheet.data.sessionIds ?? []);
-              } else {
-                await addSeats(bundle.gig.id, [memberId]);
-                seatId = (await db.gig_roster_assignments.where('gig_id').equals(bundle.gig.id).toArray()).find((s) => s.member_id === memberId && !s.removed_at)!.id;
-              }
-              if (pay === 'flat' && prorate) await updateSeat(seatId, { prorate_flat_fee: true });
+              if (sheet.data?.replaceSeatId) await assignReplacement(bundle.gig.id, sheet.data.replaceSeatId, memberId);
+              else await addSeats(bundle.gig.id, [memberId]);
               toast.show(t('guest.added', { name: name.trim() }), { tone: 'success' });
               sheet.close();
             })
@@ -315,96 +245,6 @@ export function GuestSheet({ bundle }: { bundle: GigBundle }) {
           </div>
         </div>
         <Field label={t('guest.phone')} hint={t('common.optional')}>{(id) => <Input id={id} type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />}</Field>
-        <div className="space-y-2">
-          <p className="text-sm font-medium">{t('guest.pay')}</p>
-          <Segmented
-            value={pay}
-            onChange={setPay}
-            options={[
-              { value: 'flat', label: t('guest.flat') },
-              { value: 'pool', label: t('guest.pool') },
-            ]}
-          />
-        </div>
-        {pay === 'flat' ? (
-          <>
-            <Field label={t('guest.fee')}>{(id) => <MoneyInput id={id} valuePaise={fee} onChangePaise={setFee} />}</Field>
-            <Switch checked={prorate} onChange={setProrate} label={t('fee.prorate')} description={t('fee.prorateHint')} />
-          </>
-        ) : null}
-      </div>
-    </Sheet>
-  );
-}
-
-// ─── Lock / flat fee ────────────────────────────────────────────────────────
-
-export function LockSheet({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollResult | null }) {
-  const sheet = useSheet<{ seatId: string }>('lock');
-  const { t, pick } = useI18n();
-  const members = useMemberMap();
-  const { run, busy } = useRun();
-  const seat = bundle.seats.find((s) => s.id === sheet.data?.seatId);
-  const [amount, setAmount] = useState(0);
-  useEffect(() => {
-    if (!sheet.isOpen || !seat) return;
-    setAmount(seat.locked_amount_paise ?? payroll?.lines.find((l) => l.seatId === seat.id)?.amountPaise ?? 0);
-  }, [sheet.isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-  const name = seat ? seatName(seat, members, pick) : '';
-  return (
-    <Sheet
-      open={sheet.isOpen && !!seat}
-      onClose={sheet.close}
-      title={t('lk.title', { name })}
-      description={t('lk.body')}
-      footer={
-        <div className="flex gap-3">
-          {seat?.locked_amount_paise != null ? (
-            <Button variant="secondary" disabled={busy} onClick={() => run(async () => { await updateSeat(seat.id, { locked_amount_paise: null }); sheet.close(); })}>
-              <LockOpen className="h-5 w-5" />
-              {t('lk.unlock')}
-            </Button>
-          ) : null}
-          <Button block disabled={busy || !seat} onClick={() => run(async () => { await updateSeat(seat!.id, { locked_amount_paise: amount }); tick(10); sheet.close(); })}>
-            <Lock className="h-5 w-5" />
-            {t('lk.button')}
-          </Button>
-        </div>
-      }
-    >
-      <Field label={t('lk.amount')}>{(id) => <MoneyInput id={id} autoFocus valuePaise={amount} onChangePaise={setAmount} />}</Field>
-    </Sheet>
-  );
-}
-
-export function FeeSheet({ bundle }: { bundle: GigBundle }) {
-  const sheet = useSheet<{ seatId: string }>('fee');
-  const { t, pick } = useI18n();
-  const members = useMemberMap();
-  const { run, busy } = useRun();
-  const seat = bundle.seats.find((s) => s.id === sheet.data?.seatId);
-  const [fee, setFee] = useState(0);
-  const [prorate, setProrate] = useState(false);
-  useEffect(() => {
-    if (!sheet.isOpen || !seat) return;
-    setFee(seat.flat_fee_paise ?? members?.get(seat.member_id)?.default_flat_fee_paise ?? 0);
-    setProrate(seat.prorate_flat_fee);
-  }, [sheet.isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-  const name = seat ? seatName(seat, members, pick) : '';
-  return (
-    <Sheet
-      open={sheet.isOpen && !!seat}
-      onClose={sheet.close}
-      title={t('fee.title', { name })}
-      footer={
-        <Button block disabled={busy || fee <= 0} onClick={() => run(async () => { await updateSeat(seat!.id, { pay_mode: 'flat_fee', flat_fee_paise: fee, prorate_flat_fee: prorate }); sheet.close(); })}>
-          {t('fee.save')}
-        </Button>
-      }
-    >
-      <div className="space-y-4">
-        <Field label={t('guest.fee')}>{(id) => <MoneyInput id={id} autoFocus valuePaise={fee} onChangePaise={setFee} />}</Field>
-        <Switch checked={prorate} onChange={setProrate} label={t('fee.prorate')} description={t('fee.prorateHint')} />
       </div>
     </Sheet>
   );
@@ -475,79 +315,6 @@ export function AddLineupSheet({ bundle }: { bundle: GigBundle }) {
   );
 }
 
-// ─── Sessions ───────────────────────────────────────────────────────────────
-
-export function SessionsSheet({ bundle }: { bundle: GigBundle }) {
-  const sheet = useSheet('sessions');
-  const { t, pick } = useI18n();
-  const { run, busy } = useRun();
-  const [custom, setCustom] = useState('');
-  const { gig, sessions } = bundle;
-  const total = sessions.reduce((a, s) => a + (gig.weight_mode === 'custom' ? s.weight : 1), 0);
-  const presentLabels = new Set(sessions.map((s) => s.label_mr));
-  return (
-    <Sheet open={sheet.isOpen} onClose={sheet.close} full title={t('ss.title')} footer={<Button block onClick={sheet.close}>{t('action.done')}</Button>}>
-      <div className="space-y-4">
-        <Segmented
-          value={gig.weight_mode}
-          onChange={(v) => run(() => updateGig(gig.id, { weight_mode: v }))}
-          options={[
-            { value: 'equal', label: t('ng.weights.equal') },
-            { value: 'custom', label: t('ng.weights.custom') },
-          ]}
-        />
-        <p className="text-[13px] text-muted">{gig.weight_mode === 'equal' ? t('ss.equalHint') : t('ss.customHint')}</p>
-        <ul className="divide-y divide-hairline rounded-[16px] border border-hairline">
-          {sessions.map((s, i) => (
-            <li key={s.id} className="flex min-h-14 items-center gap-2 px-3">
-              <span className="num w-5 text-[13px] text-muted">{i + 1}</span>
-              <span className="min-w-0 flex-1">
-                <span className="deva block break-words leading-snug text-[15px] font-medium">{pick(s.label_mr, s.label_en)}</span>
-                <span className="num block text-[12px] text-muted">{t('ng.share', { pct: total ? Math.round(((gig.weight_mode === 'custom' ? s.weight : 1) / total) * 100) : 0 })}</span>
-              </span>
-              {gig.weight_mode === 'custom' ? <Stepper value={s.weight} min={1} max={9} onChange={(v) => run(() => updateSession(s.id, { weight: v }))} /> : null}
-              <button
-                type="button"
-                aria-label={t('ss.remove')}
-                disabled={busy || sessions.length <= 1}
-                onClick={() => run(() => removeSession(s.id))}
-                className="flex h-11 w-11 items-center justify-center rounded-full text-muted active:bg-fill disabled:opacity-30"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </li>
-          ))}
-        </ul>
-        <p className="pt-2 text-sm font-medium">{t('ss.add')}</p>
-        <div className="flex flex-wrap gap-2">
-          {SESSION_PRESETS.filter((p) => !presentLabels.has(p.label_mr)).map((p) => (
-            <Chip key={p.label_mr} onClick={() => run(() => addSession(gig.id, p.label_mr, p.label_en))}>
-              <Plus className="h-4 w-4" />
-              <span className="deva">{pick(p.label_mr, p.label_en)}</span>
-            </Chip>
-          ))}
-        </div>
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!custom.trim()) return;
-            void run(async () => {
-              await addSession(gig.id, custom.trim(), null);
-              setCustom('');
-            });
-          }}
-        >
-          <Input className="deva" placeholder={t('ng.customSessionPh')} value={custom} onChange={(e) => setCustom(e.target.value)} aria-label={t('ng.customSession')} />
-          <Button type="submit" variant="soft" size="icon" aria-label={t('ss.add')} disabled={!custom.trim()}>
-            <Plus className="h-5 w-5" />
-          </Button>
-        </form>
-      </div>
-    </Sheet>
-  );
-}
-
 // ─── Gig details ────────────────────────────────────────────────────────────
 
 export function DetailsSheet({ bundle }: { bundle: GigBundle }) {
@@ -562,7 +329,6 @@ export function DetailsSheet({ bundle }: { bundle: GigBundle }) {
   const [to, setTo] = useState(gig.route_to ?? '');
   const [cer, setCer] = useState<string[]>(gig.ceremony_type_ids);
   const [notes, setNotes] = useState(gig.notes ?? '');
-  const [mode, setMode] = useState(gig.attendance_mode);
   const [newCer, setNewCer] = useState('');
   useEffect(() => {
     if (!sheet.isOpen) return;
@@ -572,7 +338,6 @@ export function DetailsSheet({ bundle }: { bundle: GigBundle }) {
     setTo(gig.route_to ?? '');
     setCer(gig.ceremony_type_ids);
     setNotes(gig.notes ?? '');
-    setMode(gig.attendance_mode);
   }, [sheet.isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -587,8 +352,7 @@ export function DetailsSheet({ bundle }: { bundle: GigBundle }) {
           disabled={busy || !date}
           onClick={() =>
             run(async () => {
-              await updateGig(gig.id, { gig_date: date, title: title.trim().slice(0, 120) || null, route_from: from.trim() || null, route_to: to.trim() || null, ceremony_type_ids: cer, notes: notes.trim() || null, attendance_mode: mode });
-              if (mode === 'sessions' && bundle.sessions.length === 0) await addSession(gig.id, SESSION_PRESETS[4]!.label_mr, SESSION_PRESETS[4]!.label_en);
+              await updateGig(gig.id, { gig_date: date, title: title.trim().slice(0, 120) || null, route_from: from.trim() || null, route_to: to.trim() || null, ceremony_type_ids: cer, notes: notes.trim() || null });
               sheet.close();
             })
           }
@@ -609,6 +373,7 @@ export function DetailsSheet({ bundle }: { bundle: GigBundle }) {
         </div>
         <div className="space-y-2">
           <p className="text-sm font-medium">{t('ng.ceremonies')}</p>
+          <p className="-mt-1 text-[12.5px] text-muted">{t('ng.ceremoniesHint')}</p>
           <div className="flex flex-wrap gap-2">
             {ceremonies?.map((c) => (
               <Chip key={c.id} selected={cer.includes(c.id)} onClick={() => setCer((cur) => (cur.includes(c.id) ? cur.filter((x) => x !== c.id) : [...cur, c.id]))}>
@@ -631,17 +396,6 @@ export function DetailsSheet({ bundle }: { bundle: GigBundle }) {
               <Plus className="h-5 w-5" />
             </Button>
           </form>
-        </div>
-        <div className="space-y-2">
-          <p className="text-sm font-medium">{t('ng.mode')}</p>
-          <Segmented
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: 'sessions', label: t('ng.mode.sessions') },
-              { value: 'direct', label: t('ng.mode.direct') },
-            ]}
-          />
         </div>
         <Field label={t('po.note')} hint={t('common.optional')}>{(id) => <Textarea id={id} className="deva" value={notes} onChange={(e) => setNotes(e.target.value)} />}</Field>
       </div>

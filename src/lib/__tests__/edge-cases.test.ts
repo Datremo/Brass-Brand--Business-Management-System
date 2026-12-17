@@ -1,8 +1,8 @@
-/** The 22-row payroll edge-case register: each case below is a real situation from the paper sheet. */
+/** Payroll and ledger edge cases: each one is a real situation from the paper register. */
 import { describe, expect, it } from 'vitest';
 import { assertBalanced, computePayroll } from '../payroll';
 import { balanceOf, balanceState, planCancelPostings, planFinalizePostings, possibleDuplicatePayouts, signedCashAmount, type LedgerEntry } from '../ledger';
-import { amt, band, many, money, run, seat, sessions } from './helpers';
+import { amt, many, money, run, seat } from './helpers';
 
 let n = 0;
 const newId = () => `id-${++n}`;
@@ -17,89 +17,50 @@ function cash(member: string, kind: 'payout' | 'advance' | 'repayment', rupees: 
 }
 
 describe('edge cases', () => {
-  it('#1 an unmarked seat blocks finalize and is reported by session', () => {
-    const res = run({ seats: [seat('a', { marks: 'PP-P' }), seat('b', { marks: 'PPPP' })], money: money(1_000) });
+  it('#1 a musician without a % blocks finalize and is reported', () => {
+    const res = run({ seats: [seat('a', 100), seat('b', null)], money: money(3_000) });
     expect(res.canFinalize).toBe(false);
-    expect(res.issues).toContainEqual({ code: 'UNMARKED', sessionId: 's3', seatIds: ['a'] });
+    expect(res.issues).toContainEqual({ code: 'UNMARKED', seatIds: ['b'] });
+    assertBalanced(res); // the preview still balances (unmarked counts as 0 until marked)
   });
 
-  it('#2 a session added after roll call starts unmarked for everyone', () => {
-    const res = computePayroll({
-      mode: 'sessions', sessions: sessions(5), seats: [seat('a', { marks: 'PPPP' }), seat('b', { marks: 'PPPP' })],
-      bandShareCount: 2, roundingUnitPaise: 1000, splitMode: 'pool_split', money: money(1_000),
-    });
-    expect(res.issues).toContainEqual({ code: 'UNMARKED', sessionId: 's5', seatIds: ['a', 'b'] });
+  it('#2 a replacement and the musician they replaced are each paid for their own %', () => {
+    const res = run({ seats: [seat('a', 50), seat('r', 50, { replacesSeatId: 'a' }), seat('b', 100)], money: money(4_000), rounding: 1 });
+    // shares 0.5 + 0.5 + 1 + 2 = 4 → ₹1,000 each full share
+    expect([amt(res, 'a'), amt(res, 'r'), amt(res, 'b')]).toEqual([500, 500, 1_000]);
+    expect(res.band1Paise).toBe(100_000);
   });
 
-  it('#3 a removed session is excluded and percentages are recomputed', () => {
-    // a attended s1–s3 of 4; s4 removed → 3/3
-    const res = computePayroll({
-      mode: 'sessions', sessions: sessions(3), seats: [seat('a', { marks: 'PPPA' })],
-      bandShareCount: 0, roundingUnitPaise: 100, splitMode: 'pool_split', money: money(900),
-    });
-    const line = res.lines[0]!;
-    expect([line.attendanceNum, line.attendanceDen]).toEqual([1, 1]);
-    expect(amt(res, 'a')).toBe(900);
-  });
-
-  it('#4 original and replacement both present in one session is rejected', () => {
-    const res = run({ seats: [seat('A', { marks: 'PPPX' }), seat('B', { marks: 'AAPP', replaces: 'A' })], money: money(1_000) });
-    expect(res.issues).toContainEqual({ code: 'DOUBLE_PRESENT', sessionId: 's3', seatIds: ['A', 'B'] });
-  });
-
-  it('#5 a replacement chain A → B → C credits each link for its own sessions', () => {
-    const res = run({
-      seats: [seat('A', { marks: 'PXXX' }), seat('B', { marks: 'APPX', replaces: 'A' }), seat('C', { marks: 'AAAP', replaces: 'B' }), seat('D', { marks: 'PPPP' })],
-      money: money(4_000), band: 2, rounding: 1,
-    });
-    expect([amt(res, 'A'), amt(res, 'B'), amt(res, 'C'), amt(res, 'D')]).toEqual([250, 500, 250, 1_000]);
-    expect(band(res)).toBe(2_000);
+  it('#3 a musician who did not come stays on the sheet at 0% and ₹0', () => {
+    const res = run({ seats: [seat('a', 0), seat('b', 100)], money: money(3_000) });
+    expect(amt(res, 'a')).toBe(0);
     expect(res.canFinalize).toBe(true);
   });
 
-  it('#6 a member who cancels the whole gig stays on the sheet at 0% and ₹0', () => {
-    const res = run({ seats: [seat('a', { marks: 'XXXX' }), seat('b', { marks: 'PPPP' })], money: money(3_000), rounding: 1 });
-    expect(res.lines.find((l) => l.seatId === 'a')).toMatchObject({ attendanceNum: 0, amountPaise: 0 });
-    expect(amt(res, 'b')).toBe(1_000);
-  });
-
-  it('#7 the same member cannot hold two seats', () => {
-    const res = run({ seats: [seat('a', { marks: 'PPPP', member: 'x' }), seat('b', { marks: 'PPPP', member: 'x' })], money: money(1_000) });
+  it('#4 the same member cannot hold two seats', () => {
+    const res = computePayroll({ seats: [seat('a', 100, { memberId: 'x' }), seat('b', 100, { memberId: 'x' })], money: money(1_000), roundingUnitPaise: 100 });
     expect(res.issues.some((i) => i.code === 'INVALID_INPUT')).toBe(true);
-    expect(res.canFinalize).toBe(false);
   });
 
-  it('#8 a negative net pool (expenses > inflow) blocks finalize', () => {
-    const res = run({ seats: [seat('a', { marks: 'PPPP' })], money: money(1_000, 0, 1_500) });
+  it('#5 a negative net pool (expenses > inflow) blocks finalize and pays nothing', () => {
+    const res = run({ seats: [seat('a', 100)], money: money(1_000, 0, 1_500) });
     expect(res.issues).toContainEqual({ code: 'NEGATIVE_POOL', shortfallPaise: 50_000 });
-    expect(res.lines.every((l) => l.amountPaise === 0)).toBe(true);
+    expect(res.memberPayoutsPaise + res.bandTotalPaise).toBe(0);
   });
 
-  it('#9 flat fees + locked amounts above the pool block finalize', () => {
-    const res = run({ seats: [seat('a', { marks: 'PPPP', lock: 800 }), seat('g', { marks: 'PPPP', flatFee: 500 })], money: money(1_000) });
-    expect(res.issues).toContainEqual({ code: 'FIXED_EXCEEDS_POOL', excessPaise: 30_000 });
+  it('#6 an attendance that is not 0/25/50/75/100% is rejected', () => {
+    expect(() => run({ seats: [seat('a', 33)], money: money(1_000) })).toThrow(RangeError);
   });
 
-  it('#10 no paid units at all is blocked (no division by zero)', () => {
-    const res = run({ seats: [seat('a', { marks: 'AAAA' })], money: money(1_000), band: 0 });
-    expect(res.issues).toContainEqual({ code: 'NO_UNITS' });
+  it('#7 payroll is keyed by seat, not by name', () => {
+    const res = run({ seats: [seat('seat-1', 100, { memberId: 'renamed-member' })], money: money(3_000), rounding: 1 });
+    expect(res.lines[0]).toMatchObject({ seatId: 'seat-1', memberId: 'renamed-member', amountPaise: 100_000 });
   });
 
-  it('#11 the बँड fund is always the residual, even with a locked row', () => {
-    const res = run({ seats: [seat('a', { marks: 'PPPP', lock: 1_234 }), seat('b', { marks: 'PPPP' })], money: money(4_000), rounding: 1 });
-    expect(amt(res, 'a')).toBe(1_234);
-    expect(amt(res, 'b') + band(res) + 1_234).toBe(4_000);
-    assertBalanced(res);
-  });
-
-  it('#12 a flat-fee guest who attended no session gets ₹0', () => {
-    const res = run({ seats: [seat('g', { marks: 'AAAA', flatFee: 700 }), seat('b', { marks: 'PPPP' })], money: money(3_000) });
-    expect(amt(res, 'g')).toBe(0);
-    expect(res.flatFeesPaise).toBe(0);
-  });
-
-  it('#13/#14 concurrent or stale finalize is rejected by the server (see supabase/__tests__/migrations.test.ts: STALE_GIG, GIG_NOT_FINALIZABLE)', () => {
-    expect(true).toBe(true);
+  it('#8 rounding is a per-order snapshot: the order input decides', () => {
+    const seats = many('m', 4, 100);
+    expect(amt(run({ seats, money: money(6_000), rounding: 1 }), 'm1')).toBe(1_000);
+    expect(amt(run({ seats, money: money(6_100), rounding: 10 }), 'm1')).toBe(1_010);
   });
 
   it('#15 a payout larger than the balance leaves the member owing the band', () => {
@@ -126,33 +87,6 @@ describe('edge cases', () => {
     expect(b.paidPaise).toBe(100_000);
   });
 
-  it('#18 payroll is keyed by seat, not by name (renames keep old registers intact via name_snapshot)', () => {
-    const res = run({ seats: [seat('seat-1', { marks: 'PPPP', member: 'renamed-member' })], money: money(1_000), band: 0, rounding: 1 });
-    expect(res.lines[0]).toMatchObject({ seatId: 'seat-1', memberId: 'renamed-member', amountPaise: 100_000 });
-  });
-
-  it('#19/#20 band shares and rounding are per-gig snapshots: the gig input decides', () => {
-    const seats = many('m', 4, { marks: 'PPPP' });
-    const oldGig = run({ seats, money: money(6_000), band: 2, rounding: 1 });
-    const newGig = run({ seats, money: money(6_000), band: 1, rounding: 10 });
-    expect(amt(oldGig, 'm1')).toBe(1_000);
-    expect(amt(newGig, 'm1')).toBe(1_200);
-  });
-
-  it('#21 switching attendance mode only changes which inputs are used', () => {
-    const s = [seat('a', { marks: 'PPAA', bp: 10_000 }), seat('b', { marks: 'PPPP', bp: 10_000 })];
-    const sess = run({ seats: s, money: money(3_000), band: 0, rounding: 1 });
-    const direct = run({ mode: 'direct', seats: s, money: money(3_000), band: 0, rounding: 1 });
-    expect([amt(sess, 'a'), amt(sess, 'b')]).toEqual([1_000, 2_000]);
-    expect([amt(direct, 'a'), amt(direct, 'b')]).toEqual([1_500, 1_500]);
-  });
-
-  it('#22 ₹10 rounding never rounds a locked ₹1,005', () => {
-    const res = run({ seats: [seat('a', { marks: 'PPPP', lock: 1_005 }), seat('b', { marks: 'PPPP' })], money: money(3_000), rounding: 10 });
-    expect(amt(res, 'a')).toBe(1_005);
-    expect(amt(res, 'b') % 10).toBe(0);
-    assertBalanced(res);
-  });
 });
 
 describe('Case C — editing a finalized gig after payouts (reverse-and-repost)', () => {

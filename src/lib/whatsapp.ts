@@ -22,7 +22,7 @@ export function gigSummaryText(r: RegisterData): string {
     if (row.amountPaise == null && row.kind === 'band') continue;
     const amt = row.amountPaise == null ? '' : ` — ${formatRupees(row.amountPaise)}`;
     const att = row.attendance ? ` (${row.attendance})` : '';
-    out.push(`${row.sr}. ${row.name}${row.note ? ` [${row.note}]` : ''}${att}${amt}`);
+    out.push(`${row.sr != null ? `${row.sr}. ` : ''}${row.name}${row.note ? ` [${row.note}]` : ''}${att}${amt}`);
   }
   if (r.totals) {
     out.push('');
@@ -32,7 +32,7 @@ export function gigSummaryText(r: RegisterData): string {
     if (r.totals.other) out.push(`${L.other}: −${formatRupees(r.totals.other)}${r.totals.otherNote ? ` (${r.totals.otherNote})` : ''}`);
     if (r.totals.deductions) out.push(`${L.deductions}: −${formatRupees(r.totals.deductions)}`);
     out.push(`*${L.net}: ${formatRupees(r.totals.net)}*`);
-    out.push(`${L.bandFund}: ${formatRupees(r.totals.bandFund)}`);
+    out.push(`${L.bandTotal}: ${formatRupees(r.totals.bandTotal)}`);
   }
   return out.join('\n');
 }

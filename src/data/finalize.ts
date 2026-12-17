@@ -4,7 +4,7 @@
  */
 import { uuidv7 } from '@/lib/ids';
 import { planCancelPostings, planFinalizePostings } from '@/lib/ledger';
-import { computePayroll, toSettlementPayload, type PayrollResult } from '@/lib/payroll';
+import { BAND_SHARES, computePayroll, toSettlementPayload, type PayrollResult } from '@/lib/payroll';
 import { todayISO } from '@/lib/utils';
 import { db } from './db';
 import type { GigBundle } from './gig-model';
@@ -25,10 +25,8 @@ export function getSyncEngine(): SyncEngine | null {
 export async function loadGigBundle(gigId: string): Promise<GigBundle> {
   const gig = await db.gigs.get(gigId);
   if (!gig) throw new AppError('NOT_FOUND');
-  const [sessions, seats, logs, financials, settlements] = await Promise.all([
-    db.gig_sessions.where('gig_id').equals(gigId).toArray(),
+  const [seats, financials, settlements] = await Promise.all([
     db.gig_roster_assignments.where('gig_id').equals(gigId).toArray(),
-    db.session_attendance_logs.where('gig_id').equals(gigId).toArray(),
     db.gig_financials.get(gigId),
     db.gig_settlements.where('gig_id').equals(gigId).toArray(),
   ]);
@@ -37,9 +35,7 @@ export async function loadGigBundle(gigId: string): Promise<GigBundle> {
   const lines = latest ? await db.gig_settlement_lines.where('settlement_id').equals(latest.id).toArray() : [];
   return {
     gig,
-    sessions: sessions.filter((s) => !s.deleted_at).sort((a, b) => a.sort_order - b.sort_order),
     seats: seats.filter((s) => !s.removed_at).sort((a, b) => a.sr_no - b.sr_no || a.created_at.localeCompare(b.created_at)),
-    logs,
     financials: financials ?? null,
     settlements: sorted,
     lines,
@@ -87,10 +83,10 @@ export async function finalizeGig(gigId: string): Promise<{ revision: number; re
   await db.transaction('rw', db.tables, async () => {
     const settlement: GigSettlement = {
       id: settlementId, band_id: c.bandId, gig_id: gigId, revision, content_version: bundle.gig.content_version,
-      split_mode: bundle.gig.split_mode, rounding_unit_paise: bundle.gig.rounding_unit_paise, band_share_count: bundle.gig.band_share_count,
+      split_mode: 'pool_split', rounding_unit_paise: bundle.gig.rounding_unit_paise, band_share_count: BAND_SHARES,
       total_inflow_paise: result.inflowPaise, expenses_paise: result.expensesPaise, net_pool_paise: result.netPoolPaise,
-      flat_fees_paise: result.flatFeesPaise, locked_paise: result.lockedPaise, band_fund_paise: result.bandFundPaise,
-      rounding_remainder_paise: result.roundingRemainderPaise, engine_version: result.engineVersion, reopen_reason: reopenReason,
+      flat_fees_paise: 0, locked_paise: 0, band_fund_paise: result.bandTotalPaise,
+      rounding_remainder_paise: result.bandFundPaise, engine_version: result.engineVersion, reopen_reason: reopenReason,
       finalized_by_email: c.email, finalized_at: now,
     };
     await db.gig_settlements.put(settlement);

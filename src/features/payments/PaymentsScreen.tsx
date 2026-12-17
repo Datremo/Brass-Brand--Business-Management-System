@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { motion } from 'motion/react';
 import { ChevronRight, HandCoins, Info } from 'lucide-react';
-import { AppHeader } from '@/components/AppHeader';
+import { BrandBar, PageHero } from '@/components/PageTop';
 import { Button } from '@/components/ui/button';
 import { Card, Pill, Segmented, Skeleton, type PillTone } from '@/components/ui/controls';
 import { useMemberMap } from '@/data/hooks';
@@ -12,6 +12,7 @@ import { formatRupees } from '@/lib/money';
 import type { PayStatus } from '@/lib/settle';
 import { gigHeadline, memberName } from '@/features/gigs/gig-ui';
 import { useDues, type GigDues } from './use-dues';
+import { PaymentHistory } from './PaymentHistory';
 
 export const PAY_TONE: Record<PayStatus, PillTone> = { paid: 'present', partial: 'warning', unpaid: 'cancelled', none: 'neutral' };
 export const PAY_LABEL: Record<PayStatus, StringKey> = { paid: 'pay.s.paid', partial: 'pay.s.partial', unpaid: 'pay.s.unpaid', none: 'pay.s.none' };
@@ -26,13 +27,27 @@ export function settleHref(gigId: string) {
 export function PaymentsScreen() {
   const { t } = useI18n();
   const dues = useDues();
-  const [view, setView] = useState<'gig' | 'member'>('gig');
+  const [view, setView] = useState<'gig' | 'member' | 'history'>('gig');
 
   return (
     <>
-      <AppHeader large back title={t('pay.title')} subtitle={t('pay.sub')} />
-      <main className="px-safe mx-auto max-w-[640px] pb-8 lg:max-w-[920px] lg:px-8">
-        {dues === undefined ? (
+      <BrandBar />
+      <PageHero title={t('pay.title')} subtitle={t('pay.sub')} />
+      <main className="px-safe pb-8 lg:px-8">
+        <Segmented
+          className="mt-3 lg:mt-5 lg:w-[440px]"
+          ariaLabel={t('pay.title')}
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'gig', label: t('pay.byGig') },
+            { value: 'member', label: t('pay.byMember') },
+            { value: 'history', label: t('pay.history') },
+          ]}
+        />
+        {view === 'history' ? (
+          <PaymentHistory />
+        ) : dues === undefined ? (
           <div className="space-y-3 pt-4">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-[96px] rounded-[18px]" />
@@ -40,40 +55,43 @@ export function PaymentsScreen() {
           </div>
         ) : (
           <>
-            {/* Summary: the one number that matters, over the band marching home. */}
-            <div className="glass-dark relative mt-3 overflow-hidden rounded-[22px] px-5 pb-5 pt-4 text-white">
+            {/* Summary: the one number that matters, beside the band marching home. */}
+            <div className="glass-dark relative mt-3 overflow-hidden rounded-[22px] text-white lg:mt-5">
               <img
                 src="/login/procession.webp"
                 alt=""
                 aria-hidden
-                className="pointer-events-none absolute -bottom-2 right-[-8px] h-[86px] w-auto object-contain opacity-25 [filter:brightness(0)_invert(1)] min-[420px]:h-[104px]"
+                className="pointer-events-none absolute bottom-0 right-0 h-[40%] max-h-[150px] sm:h-[64%] w-auto object-contain object-right-bottom opacity-[0.18] [filter:brightness(0)_invert(1)]"
               />
-              <p className="text-[13.5px] font-medium text-white/70">{t('pay.totalDue')}</p>
-              <p className="num mt-0.5 text-[34px] font-bold leading-tight tracking-[-0.02em] text-[#f3cf86]">{formatRupees(dues.totalDuePaise)}</p>
-              <p className="num mt-1 text-[13.5px] text-white/75">{t('pay.summary', { n: dues.members.length, g: dues.pendingGigs })}</p>
+              <div className="relative z-10 flex flex-col gap-4 px-5 pb-5 pt-4 sm:flex-row sm:items-end sm:gap-10 lg:px-7 lg:pb-6 lg:pt-5">
+                <div>
+                  <p className="text-[13.5px] font-medium text-white/70">{t('pay.totalDue')}</p>
+                  <p className="num mt-0.5 text-[34px] font-bold leading-tight tracking-[-0.02em] text-[#f3cf86] lg:text-[42px]">{formatRupees(dues.totalDuePaise)}</p>
+                </div>
+                <dl className="flex gap-8 pb-1">
+                  <div>
+                    <dt className="text-[12.5px] text-white/65">{t('pay.k.musicians')}</dt>
+                    <dd className="num text-[22px] font-bold leading-tight">{dues.members.length}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[12.5px] text-white/65">{t('pay.k.orders')}</dt>
+                    <dd className="num text-[22px] font-bold leading-tight">{dues.pendingGigs}</dd>
+                  </div>
+                </dl>
+              </div>
             </div>
-
-            <p className="mt-3 flex items-start gap-2 rounded-2xl bg-primary-soft/70 px-3.5 py-2.5 text-[13.5px] leading-snug text-primary-ink">
+            <p className="mt-3 flex items-start gap-2 rounded-2xl bg-primary-soft/70 px-3.5 py-2.5 text-[13.5px] leading-snug text-primary-ink lg:max-w-[760px]">
               <Info className="mt-0.5 h-4 w-4 shrink-0" />
               {t('pay.hint')}
             </p>
-
             {dues.gigs.length === 0 ? (
               <EmptyPay title={t('pay.noGigs')} />
+            ) : view === 'gig' ? (
+              <ByGig gigs={dues.gigs} />
+            ) : dues.members.length === 0 ? (
+              <EmptyPay title={t('pay.allPaidTitle')} body={t('pay.allPaidBody')} />
             ) : (
-              <>
-                <Segmented
-                  className="mt-4"
-                  ariaLabel={t('pay.title')}
-                  value={view}
-                  onChange={setView}
-                  options={[
-                    { value: 'gig', label: t('pay.byGig') },
-                    { value: 'member', label: t('pay.byMember') },
-                  ]}
-                />
-                {view === 'gig' ? <ByGig gigs={dues.gigs} /> : dues.members.length === 0 ? <EmptyPay title={t('pay.allPaidTitle')} body={t('pay.allPaidBody')} /> : <ByMember dues={dues} />}
-              </>
+              <ByMember dues={dues} />
             )}
           </>
         )}
@@ -97,7 +115,7 @@ function ByGig({ gigs }: { gigs: GigDues[] }) {
   const navigate = useNavigate();
   const members = useMemberMap();
   return (
-    <ul className="mt-3 space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4 lg:space-y-0">
+    <ul className="mt-3 grid items-start gap-3 md:grid-cols-2 lg:mt-4 lg:gap-4 2xl:grid-cols-3">
       {gigs.map((g, i) => {
         const gig = g.item.gig;
         return (
@@ -151,7 +169,7 @@ function ByMember({ dues }: { dues: NonNullable<ReturnType<typeof useDues>> }) {
   const navigate = useNavigate();
   const members = useMemberMap();
   return (
-    <ul className="mt-3 space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4 lg:space-y-0">
+    <ul className="mt-3 grid items-start gap-3 md:grid-cols-2 lg:mt-4 lg:gap-4 2xl:grid-cols-3">
       {dues.members.map((m, i) => (
         <motion.li key={m.memberId} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ ...fluid, delay: Math.min(i, 8) * 0.03 }}>
           <Card className="overflow-hidden">

@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import { AlertTriangle, Check, ChevronRight, Download, KeyRound, LogOut, Plus, RefreshCw, ShieldCheck, ShieldAlert, UserMinus, X } from 'lucide-react';
 import { MIN_PASSWORD, useAuth } from '@/auth/AuthProvider';
-import { AppHeader } from '@/components/AppHeader';
+import { BrandBar, PageHero } from '@/components/PageTop';
 import { InstallCard, useInstall } from '@/components/InstallPrompt';
 import { Button } from '@/components/ui/button';
-import { Card, Chip, SectionTitle, Segmented, Stepper, Switch } from '@/components/ui/controls';
+import { Card, Chip, SectionTitle, Segmented, Switch } from '@/components/ui/controls';
 import { Field, Input } from '@/components/ui/field';
 import { Sheet, useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
@@ -56,9 +56,10 @@ export function SettingsScreen() {
 
   return (
     <>
-      <AppHeader large title={t('set.title')} />
+      <BrandBar />
+      <PageHero title={t('set.title')} />
       {/* Phones: one column. Desktop: two balanced columns of sections. */}
-      <main className="px-safe mx-auto max-w-[640px] pb-8 lg:max-w-none lg:columns-2 lg:gap-8 lg:px-8 [&>section]:break-inside-avoid">
+      <main className="px-safe pb-8 lg:columns-2 lg:gap-8 lg:px-8 2xl:columns-3 [&>section]:break-inside-avoid">
         <section>
           <AccountSection />
         </section>
@@ -385,14 +386,9 @@ function BandSection({ band, isOwner }: { band: Band; isOwner: boolean }) {
         <Field label={t('ob.nameEn')}>
           {(id) => <Input id={id} disabled={disabled} value={nameEn} onChange={(e) => setNameEn(e.target.value)} onBlur={() => nameEn !== (band.name_en ?? '') && run(() => updateBand({ name_en: nameEn.trim() || null }))} />}
         </Field>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium">{t('ob.bandShares')}</p>
-            <p className="max-w-[26ch] text-[13px] text-muted">{t('ob.bandSharesHint')}</p>
-          </div>
-          <div className={cn(disabled && 'pointer-events-none opacity-50')}>
-            <Stepper value={band.band_share_count} min={0} max={6} onChange={(v) => run(() => updateBand({ band_share_count: v }))} />
-          </div>
+        <div className="rounded-[14px] bg-band-soft/50 px-3.5 py-3">
+          <p className="deva text-sm font-semibold text-band">{t('set.bandShares')}</p>
+          <p className="mt-0.5 text-[13px] leading-snug text-muted-strong">{t('set.bandSharesHint')}</p>
         </div>
         <div className="space-y-2">
           <p className="text-sm font-medium">{t('set.pay')} · {t('ob.rounding')}</p>
@@ -406,20 +402,6 @@ function BandSection({ band, isOwner }: { band: Band; isOwner: boolean }) {
               ]}
             />
           </div>
-        </div>
-        <div className="space-y-2">
-          <p className="text-sm font-medium">{t('set.split')}</p>
-          <div className={cn(disabled && 'pointer-events-none opacity-50')}>
-            <Segmented
-              value={band.split_mode}
-              onChange={(v) => run(() => updateBand({ split_mode: v }))}
-              options={[
-                { value: 'pool_split', label: t('set.split.pool') },
-                { value: 'fixed_per_head', label: t('set.split.fixed') },
-              ]}
-            />
-          </div>
-          <p className="text-[13px] text-muted">{band.split_mode === 'pool_split' ? t('set.split.poolHint') : t('set.split.fixedHint')}</p>
         </div>
         <div className="space-y-1.5">
           <label htmlFor="season-start" className="text-sm font-medium">{t('set.seasonStart')}</label>
@@ -473,7 +455,6 @@ function RosterSection({ isOwner }: { isOwner: boolean }) {
                   <span className="num w-6 text-[13px] text-muted">{m.register_sr_no}</span>
                   <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', toneFor(inst?.color).dot)} />
                   <span className="deva min-w-0 flex-1 break-words leading-snug text-[15px] font-medium">{pick(m.display_name_mr, m.display_name_en)}</span>
-                  {m.share_weight !== 1 ? <span className="num rounded-full bg-primary-soft px-2 py-0.5 text-[12px] font-semibold text-primary-ink">×{m.share_weight}</span> : null}
                   <ChevronRight className="h-4 w-4 text-muted" />
                 </button>
               </li>

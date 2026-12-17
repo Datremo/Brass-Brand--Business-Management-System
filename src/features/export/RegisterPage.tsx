@@ -10,8 +10,6 @@ const INK = '#111827';
 const LINE = '#94a3b8';
 const SOFT = '#64748b';
 
-const MARK: Record<string, string> = { present: '✓', absent: '✗', cancelled: '—', unmarked: '' };
-
 function dmy(iso: string): string {
   const [y, m, d] = iso.split('-');
   return `${d}/${m}/${y}`;
@@ -83,19 +81,12 @@ export const RegisterPage = forwardRef<HTMLDivElement, { data: RegisterData }>(f
           </span>
         ))}
       </div>
-      {data.sessions.length ? (
-        <div style={{ fontSize: 12, color: SOFT, marginTop: 6 }}>
-          {L.sessions}: {data.sessions.map((s) => (data.customWeights ? `${s.label} (${s.weight})` : s.label)).join(' · ')}
-        </div>
-      ) : null}
-
       {/* Table */}
       <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 10, fontSize: fs, tableLayout: 'fixed' }}>
         <colgroup>
           <col style={{ width: 38 }} />
           <col style={{ width: 92 }} />
           <col />
-          {data.showMarks ? data.sessions.map((s) => <col key={s.label} style={{ width: 34 }} />) : null}
           <col style={{ width: 96 }} />
           <col style={{ width: 92 }} />
         </colgroup>
@@ -104,7 +95,6 @@ export const RegisterPage = forwardRef<HTMLDivElement, { data: RegisterData }>(f
             <Th>{L.sr}</Th>
             <Th>{L.instrument}</Th>
             <Th align="left">{L.name}</Th>
-            {data.showMarks ? data.sessions.map((s, i) => <Th key={s.label}>{i + 1}</Th>) : null}
             <Th>{L.attendance}</Th>
             <Th align="right">{L.amount}</Th>
           </tr>
@@ -115,8 +105,6 @@ export const RegisterPage = forwardRef<HTMLDivElement, { data: RegisterData }>(f
               key={`${r.kind}-${r.sr}-${i}`}
               r={r}
               h={rowH}
-              showMarks={data.showMarks}
-              sessions={data.sessions.length}
               firstBand={r.kind === 'band' && data.rows[i - 1]?.kind !== 'band'}
             />
           ))}
@@ -138,10 +126,10 @@ export const RegisterPage = forwardRef<HTMLDivElement, { data: RegisterData }>(f
             <Total label={L.total} value={data.totals.inflow} />
             <Total label={L.deductions} value={data.totals.deductions} minus />
             <Total label={L.net} value={data.totals.net} />
-            <Total label={L.bandFund} value={data.totals.bandFund} />
+            <Total label={L.bandTotal} value={data.totals.bandTotal} />
           </div>
           <div style={{ fontSize: 11, color: SOFT, marginTop: 6, textAlign: 'center' }}>
-            {L.musicians} ₹{formatAmount(data.totals.musicians)} + {L.bandRow} ₹{formatAmount(data.totals.bandFund)} + {L.expenses} ₹
+            {L.musicians} ₹{formatAmount(data.totals.musicians)} + {L.bandRow} ₹{formatAmount(data.totals.bandTotal)} + {L.expenses} ₹
             {formatAmount(data.totals.deductions)} = {L.total} ₹{formatAmount(data.totals.inflow)}
           </div>
         </div>
@@ -150,7 +138,7 @@ export const RegisterPage = forwardRef<HTMLDivElement, { data: RegisterData }>(f
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: SOFT, marginTop: 8, borderTop: `1px solid ${LINE}`, paddingTop: 5 }}>
         <span>{stamp}</span>
         <span>
-          {data.splitMode === 'pool_split' ? L.poolSplit : L.fixedRate} · {L.rounding(data.roundingUnitPaise / 100)}
+          {L.method} · {L.rounding(data.roundingUnitPaise / 100)}
         </span>
       </div>
     </div>
@@ -182,14 +170,14 @@ function Td({ children, align = 'center', bold, color }: { children: React.React
   );
 }
 
-function Row({ r, h, showMarks, sessions, firstBand }: { r: RegisterRow; h: number; showMarks: boolean; sessions: number; firstBand: boolean }) {
+function Row({ r, h, firstBand }: { r: RegisterRow; h: number; firstBand: boolean }) {
   const band = r.kind === 'band';
   if (band) {
     // One clean line per band share: label spans the middle columns, brass tint, a rule above the first.
-    const span = 3 + (showMarks ? sessions : 0);
+    const span = 3;
     return (
       <tr style={{ height: h, background: '#fbf4e4', borderTop: firstBand ? `2px solid ${INK}` : undefined }}>
-        <Td>{r.sr}</Td>
+        <Td>{r.sr ?? ''}</Td>
         <td colSpan={span} style={{ border: `1px solid ${LINE}`, padding: '0 8px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
           <span style={{ fontWeight: 700, color: '#7a4f0e' }}>{r.name}</span>
           {r.note ? <span style={{ color: SOFT, fontSize: '0.86em' }}> · {r.note}</span> : null}
@@ -208,10 +196,9 @@ function Row({ r, h, showMarks, sessions, firstBand }: { r: RegisterRow; h: numb
         {r.name}
         {r.note ? <span style={{ color: SOFT, fontSize: '0.86em' }}> · {r.note}</span> : null}
       </Td>
-      {showMarks ? Array.from({ length: sessions }, (_, i) => <Td key={i}>{MARK[r.marks[i] ?? 'unmarked']}</Td>) : null}
       <Td>{r.attendance}</Td>
       <Td align="right" bold>
-        {r.amountPaise == null ? '' : `${formatAmount(r.amountPaise)}${r.locked ? '*' : ''}`}
+        {r.amountPaise == null ? '' : formatAmount(r.amountPaise)}
       </Td>
     </tr>
   );

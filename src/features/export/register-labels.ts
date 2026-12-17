@@ -27,17 +27,15 @@ export interface RegisterLabels {
   date: string;
   place: string;
   routeJoin: string;
-  sessions: string;
   sr: string;
   instrument: string;
   name: string;
   attendance: string;
   amount: string;
-  fixed: string;
   bandRow: string;
   bandShare: (n: number) => string;
-  leftover: string;
-  inclLeftover: (amount: string) => string;
+  bandTotal: string;
+  method: string;
   insteadOf: (name: string) => string;
   totalCall: string;
   bus: string;
@@ -55,8 +53,6 @@ export interface RegisterLabels {
   cancelled: string;
   draft: string;
   draftText: string;
-  poolSplit: string;
-  fixedRate: string;
   rounding: (rupees: number) => string;
 }
 
@@ -66,17 +62,15 @@ export const REGISTER_LABELS: Record<SheetLang, RegisterLabels> = {
     date: 'दिनांक',
     place: 'ठिकाण',
     routeJoin: ' ते ',
-    sessions: 'सत्रे',
     sr: 'अ.क्र.',
     instrument: 'वाद्य',
     name: 'नाव',
     attendance: 'हजेरी',
     amount: 'रक्कम',
-    fixed: 'ठरलेली',
     bandRow: 'बँड',
-    bandShare: (n) => `बँड हिस्सा ${n}`,
-    leftover: 'पूर्णांक शिल्लक',
-    inclLeftover: (a) => `पूर्णांक शिल्लक ${a} सह`,
+    bandShare: (n) => `बँड ${n}`,
+    bandTotal: 'बँडचे एकूण',
+    method: 'हजेरी % नुसार वाटप; बँड 1 व बँड 2 प्रत्येकी एक पूर्ण हिस्सा',
     insteadOf: (n) => `${n} ऐवजी`,
     totalCall: 'टोटल कॉल',
     bus: 'बस भाडे',
@@ -94,8 +88,6 @@ export const REGISTER_LABELS: Record<SheetLang, RegisterLabels> = {
     cancelled: 'रद्द',
     draft: 'मसुदा — अंतिम नाही',
     draftText: 'मसुदा — अजून अंतिम नाही',
-    poolSplit: 'संपूर्ण वाटप',
-    fixedRate: 'ठरलेला दर',
     rounding: (r) => `₹${r} पर्यंत खाली पूर्णांक; शिल्लक बँड फंडात`,
   },
   en: {
@@ -103,17 +95,15 @@ export const REGISTER_LABELS: Record<SheetLang, RegisterLabels> = {
     date: 'Date',
     place: 'Place',
     routeJoin: ' to ',
-    sessions: 'Sessions',
     sr: 'Sr.',
     instrument: 'Instrument',
     name: 'Name',
     attendance: 'Attendance',
     amount: 'Amount',
-    fixed: 'Fixed',
     bandRow: 'Band',
-    bandShare: (n) => `Band share ${n}`,
-    leftover: 'Rounding leftover',
-    inclLeftover: (a) => `incl. ${a} rounding leftover`,
+    bandShare: (n) => `Band ${n}`,
+    bandTotal: 'Band total',
+    method: 'Split by attendance %; Band 1 and Band 2 one full share each',
     insteadOf: (n) => `for ${n}`,
     totalCall: 'Total call',
     bus: 'Bus fare',
@@ -131,8 +121,6 @@ export const REGISTER_LABELS: Record<SheetLang, RegisterLabels> = {
     cancelled: 'Cancelled',
     draft: 'Draft — not final',
     draftText: 'Draft — not final yet',
-    poolSplit: 'Pool split',
-    fixedRate: 'Fixed per head',
     rounding: (r) => `Rounded down to ₹${r}; remainder to the band fund`,
   },
 };

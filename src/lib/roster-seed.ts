@@ -53,13 +53,3 @@ export const DEFAULT_CEREMONIES: { label_mr: string; label_en: string }[] = [
   { label_mr: 'लग्न व वरात', label_en: 'Wedding & procession' },
   { label_mr: 'हळद', label_en: 'Haldi' },
 ];
-
-export const SESSION_PRESETS: { label_mr: string; label_en: string }[] = [
-  { label_mr: 'हळद', label_en: 'Haldi' },
-  { label_mr: 'साखरपुडा', label_en: 'Engagement' },
-  { label_mr: 'मांडव', label_en: 'Mandav' },
-  { label_mr: 'जोगवा', label_en: 'Jogwa' },
-  { label_mr: 'लग्न', label_en: 'Wedding' },
-  { label_mr: 'वरात', label_en: 'Procession' },
-  { label_mr: 'रिसेप्शन', label_en: 'Reception' },
-];

@@ -2,10 +2,18 @@
  * Row types — identical (snake_case) to the Supabase tables so rows sync without mapping.
  * Money is always integer PAISE.
  */
-import type { AttendanceStatus, AttendanceMode, PayMode, SplitMode } from '@/lib/payroll';
 import type { LedgerEntry } from '@/lib/ledger';
 
-export type { AttendanceStatus, AttendanceMode, PayMode, SplitMode, LedgerEntry };
+export type { LedgerEntry };
+
+/*
+ * Columns kept in the database for older rows. The app now writes only the percentage model:
+ * attendance_mode 'direct', split_mode 'pool_split', band_share_count 2, pay_mode 'pool_share'.
+ */
+export type AttendanceMode = 'sessions' | 'direct';
+export type SplitMode = 'pool_split' | 'fixed_per_head';
+export type PayMode = 'pool_share' | 'flat_fee';
+export type AttendanceStatus = 'present' | 'absent' | 'cancelled' | 'unmarked';
 
 export type FieldHlc = Record<string, string>;
 

@@ -1,6 +1,5 @@
 /** Pure: every gig's roll call as date-wise rows, plus per-musician totals. */
-import { currentAttendance, statusOf } from '@/data/gig-model';
-import type { Assignment, AttendanceLog, AttendanceStatus, Gig, GigSession, Member } from '@/data/types';
+import type { Assignment, Gig, Member } from '@/data/types';
 
 export interface HistorySeat {
   seatId: string;
@@ -11,17 +10,14 @@ export interface HistorySeat {
   guest: boolean;
   /** name of the musician this seat covered, if it is a replacement */
   replaces: string | null;
-  /** one mark per session (sessions mode); empty in direct mode */
-  marks: AttendanceStatus[];
-  /** attended share of the gig, 0..1 (sessions: present weight ÷ all weight; direct: the % set) */
+  /** attendance set on the order, 0..1 (0 while not marked) */
   share: number;
-  /** every session marked (or a % set) */
+  /** a % has been set */
   complete: boolean;
 }
 
 export interface HistoryGig {
   gig: Gig;
-  sessions: GigSession[];
   seats: HistorySeat[];
   /** musicians who played at least part of the gig */
   played: number;
@@ -40,36 +36,19 @@ export interface MemberHistory {
 
 export function buildHistory(args: {
   gigs: Gig[];
-  sessions: GigSession[];
   seats: Assignment[];
-  logs: AttendanceLog[];
   members: Map<string, Member>;
 }): HistoryGig[] {
-  const cells = currentAttendance(args.logs);
-  const sessByGig = group(args.sessions.filter((s) => !s.deleted_at), (s) => s.gig_id);
   const seatsByGig = group(args.seats.filter((s) => !s.removed_at), (s) => s.gig_id);
   return args.gigs
     .filter((g) => !g.deleted_at && g.status !== 'cancelled')
     .map((gig) => {
-      const sessions = (sessByGig.get(gig.id) ?? []).sort((a, b) => a.sort_order - b.sort_order);
       const raw = (seatsByGig.get(gig.id) ?? []).sort((a, b) => a.sr_no - b.sr_no);
       const byId = new Map(raw.map((s) => [s.id, s]));
-      const weight = (s: GigSession) => (gig.weight_mode === 'custom' ? Number(s.weight) : 1);
-      const W = sessions.reduce((a, s) => a + weight(s), 0);
       const seats: HistorySeat[] = raw.map((s) => {
         const m = args.members.get(s.member_id);
-        let marks: AttendanceStatus[] = [];
-        let share = 0;
-        let complete: boolean;
-        if (gig.attendance_mode === 'direct') {
-          share = (s.direct_percent_bp ?? 0) / 10000;
-          complete = s.direct_percent_bp != null;
-        } else {
-          marks = sessions.map((sess) => statusOf(cells, sess.id, s.id));
-          const attended = sessions.reduce((a, sess, i) => a + (marks[i] === 'present' ? weight(sess) : 0), 0);
-          share = W > 0 ? attended / W : 0;
-          complete = marks.every((mk) => mk !== 'unmarked');
-        }
+        const share = (s.direct_percent_bp ?? 0) / 10000;
+        const complete = s.direct_percent_bp != null;
         const original = s.replaces_assignment_id ? byId.get(s.replaces_assignment_id) : undefined;
         return {
           seatId: s.id,
@@ -79,7 +58,6 @@ export function buildHistory(args: {
           sr: s.sr_no,
           guest: m?.member_type === 'guest',
           replaces: original ? original.name_snapshot : null,
-          marks,
           share,
           complete,
         };
@@ -87,7 +65,6 @@ export function buildHistory(args: {
       const played = seats.filter((s) => s.share > 0).length;
       return {
         gig,
-        sessions,
         seats,
         played,
         average: seats.length ? seats.reduce((a, s) => a + s.share, 0) / seats.length : 0,

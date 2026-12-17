@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   BadgeIndianRupee, Calculator, CalendarRange, ChevronDown, ClipboardCheck, FileCheck2, HandCoins, Music2, Rocket, Search, UserPlus, Users,
 } from 'lucide-react';
-import { AppHeader } from '@/components/AppHeader';
+import { BrandBar, PageHero } from '@/components/PageTop';
 import { Input } from '@/components/ui/field';
 import { useI18n } from '@/i18n';
 import { formatRupees } from '@/lib/money';
@@ -26,21 +26,8 @@ const ICONS: Record<HelpTopic['icon'], typeof Rocket> = {
 
 /** A small, real gig run through the same engine the app uses — so the guide can never disagree with the app. */
 const EXAMPLE: PayrollInput = {
-  mode: 'sessions',
-  sessions: [
-    { id: 's1', weight: 1 },
-    { id: 's2', weight: 1 },
-  ],
-  seats: Array.from({ length: 10 }, (_, i) => ({
-    id: `m${i + 1}`,
-    memberId: `m${i + 1}`,
-    shareWeightMilli: 1000,
-    payMode: 'pool_share' as const,
-    attendance: { s1: 'present' as const, s2: i < 8 ? ('present' as const) : ('absent' as const) },
-  })),
-  bandShareCount: 2,
+  seats: Array.from({ length: 10 }, (_, i) => ({ id: `m${i + 1}`, memberId: `m${i + 1}`, percentBp: i < 8 ? 10_000 : 5_000 })),
   roundingUnitPaise: 1000,
-  splitMode: 'pool_split',
   money: { totalCallPaise: 3_000_000, tipsOtherPaise: 200_000, busFarePaise: 150_000, otherExpensePaise: 50_000 },
 };
 
@@ -57,28 +44,21 @@ function WorkedExample() {
     {
       label: L('Total shares', 'एकूण हिस्से'),
       value: '11',
-      note: L('8 musicians × 1 + 2 musicians × ½ + 2 band shares = 8 + 1 + 2', '8 वादक × 1 + 2 वादक × ½ + बँडचे 2 हिस्से = 8 + 1 + 2'),
+      note: L('8 musicians × 100% + 2 musicians × 50% + बँड 1 + बँड 2 = 8 + 1 + 2', '8 वादक × 100% + 2 वादक × 50% + बँड 1 + बँड 2 = 8 + 1 + 2'),
     },
     { label: L('One full share', 'एक पूर्ण हिस्सा'), value: formatRupees(p.perFullSharePaise), note: L('₹30,000 ÷ 11 = ₹2,727.27 → rounded down to ₹10', '₹30,000 ÷ 11 = ₹2,727.27 → ₹10 पर्यंत खाली'), strong: true },
-    { label: L('Musician at 100% (both sessions)', '100% हजर (दोन्ही सत्रे)'), value: formatRupees(full), note: L('× 8 musicians', '× 8 वादक') },
-    { label: L('Musician at 50% (one session)', '50% हजर (एक सत्र)'), value: formatRupees(half), note: L('₹1,363.63 → rounded down, × 2 musicians', '₹1,363.63 → खाली पूर्णांक, × 2 वादक') },
+    { label: L('Musician at 100%', '100% हजर वादक'), value: formatRupees(full), note: L('× 8 musicians', '× 8 वादक') },
+    { label: L('Musician at 50%', '50% हजर वादक'), value: formatRupees(half), note: L('₹1,363.63 → rounded down, × 2 musicians', '₹1,363.63 → खाली पूर्णांक, × 2 वादक') },
     { label: L('Paid to musicians', 'वादकांना वाटप'), value: formatRupees(p.memberPayoutsPaise) },
-    {
-      label: L('Band fund', 'बँड फंड'),
-      value: formatRupees(p.bandFundPaise),
-      note: L(
-        `2 band shares ${formatRupees(p.bandSharesPaise)} + rounding leftovers ${formatRupees(p.roundingRemainderPaise)} · printed as rows 30 & 31: ${p.bandRowsPaise.map((r) => formatRupees(r)).join(' + ')}`,
-        `बँडचे 2 हिस्से ${formatRupees(p.bandSharesPaise)} + पूर्णांक शिल्लक ${formatRupees(p.roundingRemainderPaise)} · पत्रकावर ओळ 30 व 31: ${p.bandRowsPaise.map((r) => formatRupees(r)).join(' + ')}`,
-      ),
-      strong: true,
-    },
+    { label: L('बँड 1 + बँड 2 (rows 30, 31)', 'बँड 1 + बँड 2 (ओळ 30, 31)'), value: formatRupees(p.band1Paise + p.band2Paise), note: L('one full share each', 'प्रत्येकी एक पूर्ण हिस्सा') },
+    { label: L('बँड फंड', 'बँड फंड'), value: formatRupees(p.bandFundPaise), note: L('rounding leftovers', 'पूर्णांकातून उरलेली रक्कम'), strong: true },
   ];
   return (
     <section className="card overflow-hidden">
       <div className="glass-dark px-4 py-3.5">
         <p className="text-[15.5px] font-semibold text-white">{L('Worked example', 'उदाहरणासह हिशोब')}</p>
         <p className="text-[13px] leading-snug text-white/70">
-          {L('10 musicians, 2 sessions. 8 played both, 2 played one. 2 band shares, rounding ₹10.', '10 वादक, 2 सत्रे. 8 जणांनी दोन्ही, 2 जणांनी एक वाजवले. बँडचे 2 हिस्से, ₹10 पूर्णांक.')}
+          {L('10 musicians: 8 at 100%, 2 at 50%. बँड 1 and बँड 2 always included. Rounding ₹10.', '10 वादक: 8 जण 100%, 2 जण 50%. बँड 1 व बँड 2 नेहमी. ₹10 पूर्णांक.')}
         </p>
       </div>
       <ol className="divide-y divide-hairline">
@@ -94,7 +74,7 @@ function WorkedExample() {
         ))}
       </ol>
       <p className="border-t border-hairline px-4 py-2.5 text-[12.5px] text-present-fg">
-        {L('Check', 'तपासणी')}: {formatRupees(p.memberPayoutsPaise)} + {formatRupees(p.bandFundPaise)} + {formatRupees(p.expensesPaise)} = {formatRupees(p.inflowPaise)} ✓
+        {L('Check', 'तपासणी')}: {formatRupees(p.memberPayoutsPaise)} + {formatRupees(p.bandTotalPaise)} + {formatRupees(p.expensesPaise)} = {formatRupees(p.inflowPaise)} ✓
       </p>
     </section>
   );
@@ -157,13 +137,14 @@ export function HelpScreen() {
     : HELP_TOPICS;
   return (
     <>
-      <AppHeader large title={t('help.title')} subtitle={t('help.subtitle')} />
-      <main className="px-safe mx-auto max-w-[760px] pb-10 lg:px-8">
-        <label className="relative mt-3 block">
+      <BrandBar />
+      <PageHero title={t('help.title')} subtitle={t('help.subtitle')} />
+      <main className="px-safe pb-10 lg:px-8">
+        <label className="relative mt-3 block lg:mt-5 lg:max-w-[520px]">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-muted" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('help.search')} aria-label={t('help.search')} className={cn('pl-10', lang === 'mr' && 'deva')} />
         </label>
-        <ul className="mt-3 space-y-2.5">
+        <ul className="mt-3 space-y-2.5 lg:mt-5 lg:columns-2 lg:gap-5 lg:space-y-0 [&>*]:break-inside-avoid lg:[&>*]:mb-4">
           {topics.map((h) => (
             <Topic key={h.id} topic={h} open={needle ? true : open === h.id} onToggle={() => setOpen(open === h.id ? null : h.id)} />
           ))}
