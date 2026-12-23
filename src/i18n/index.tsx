@@ -53,9 +53,10 @@ interface I18n {
 
 const Ctx = createContext<I18n | null>(null);
 
+/** `{n}` inserts a value; `{n:order|orders}` picks the word for exactly one or for any other count. */
 function interpolate(s: string, vars?: Vars): string {
   if (!vars) return s;
-  return s.replace(/\{(\w+)\}/g, (_, k: string) => (k in vars ? String(vars[k]) : `{${k}}`));
+  return s.replace(/\{(\w+):([^|}]*)\|([^}]*)\}/g, (_, k: string, one: string, many: string) => (Number(vars[k]) === 1 ? one : many)).replace(/\{(\w+)\}/g, (_, k: string) => (k in vars ? String(vars[k]) : `{${k}}`));
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {

@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { AnimatePresence, motion } from 'motion/react';
 import { Ban, CheckCheck, ChevronDown, House, Lock, LockOpen, MoreVertical, Pencil, Share2, Trash2, UserPlus, Wallet } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
+import { Cord } from '@/components/March';
 import { AppHeader } from '@/components/AppHeader';
 import { DrumArt } from '@/components/Art';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,7 @@ import { useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { isLocked, markProgress, type GigBundle } from '@/data/gig-model';
 import { useCeremonies, useGigBundle, useInstruments, useMemberMap } from '@/data/hooks';
-import { deleteDraftGig, setPercents, type PercentMark } from '@/data/repo';
+import { deleteDraftGig, setBandAmounts, setPercents, setSeatAmount, type PercentMark } from '@/data/repo';
 import type { Assignment } from '@/data/types';
 import { ShareSheet } from '@/features/export/ShareSheet';
 import { useI18n } from '@/i18n';
@@ -19,11 +20,13 @@ import { errorKey } from '@/lib/errors';
 import { tick } from '@/lib/haptics';
 import { toneFor, type Tone } from '@/lib/instrument-colors';
 import { formatRupees } from '@/lib/money';
+import { Rolling } from '@/components/Rolling';
 import { BP_FULL, formatPercent, PERCENT_STEPS, type PayrollLine, type PayrollResult } from '@/lib/payroll';
 import { cn } from '@/lib/utils';
 import { ceremonyLabel, gigHeadline, gigStatus, gigSubline, seatName } from './gig-ui';
 import { AddLineupSheet, CancelGigSheet, DetailsSheet, GuestSheet, ReopenSheet, ReplacementSheet, SeatActionsSheet, type SeatActionData } from './GigSheets';
 import { bandLines, FinalizeSheet, MoneyBoxSheet } from './MoneyBox';
+import { AmountBox, AmountModeCard, BAND_FIELD, DifferenceLine } from './ManualAmounts';
 import { SettleAllSheet, SettleCard } from './SettleAll';
 
 export function GigWorkspace() {
@@ -148,6 +151,10 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
 
   const st = gigStatus(gig, t, { done: progress.done ? 1 : 0, total: 1 });
   const hasMoney = (payroll?.inflowPaise ?? 0) > 0;
+  const manual = !!payroll?.manual;
+  const typing = manual && !locked; // amount boxes instead of plain amounts
+  const showAmounts = hasMoney || manual;
+  const diff = payroll?.differencePaise ?? 0;
 
   const cta = locked
     ? { label: t('ws.shareSheet'), icon: <Share2 className="h-5 w-5" />, onClick: () => sheets.share.open() }
@@ -208,8 +215,8 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
       <main className="px-safe mx-auto max-w-[640px] pb-[calc(env(safe-area-inset-bottom)+120px)] lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6 lg:px-8 lg:pb-10 2xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0">
           {/* Order header: collapsible on phones, always open on computers */}
-          <Card className="mt-3 overflow-hidden lg:mt-6">
-            <button type="button" onClick={() => setExpanded((e) => !e)} className="flex w-full items-center gap-3 p-3.5 text-left lg:pointer-events-none lg:p-5" aria-expanded={expanded}>
+          <Card className="mt-2.5 overflow-hidden lg:mt-6">
+            <button type="button" onClick={() => setExpanded((e) => !e)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left lg:pointer-events-none lg:p-5" aria-expanded={expanded}>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Pill tone={st.tone}>{st.label}</Pill>
@@ -241,11 +248,11 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
 
           {gig.status === 'finalized' ? (
             <>
-              <div className="mt-3 flex items-center gap-3 rounded-[16px] bg-present-bg px-4 py-3 text-present-fg">
+              <div className="mt-2 flex items-center gap-2.5 rounded-[16px] border border-hairline bg-card px-3.5 py-2 text-ink lg:mt-3 lg:px-4 lg:py-3">
                 <Lock className="h-5 w-5 shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-semibold">{t('ws.locked')}</p>
-                  <p className="text-[13px] opacity-80">{t('ws.lockedBody', { n: gig.revision })}</p>
+                  <p className="text-[14.5px] font-semibold leading-snug">{t('ws.locked')}</p>
+                  <p className="hidden text-[12.5px] leading-snug text-muted sm:block">{t('ws.lockedBody', { n: gig.revision })}</p>
                 </div>
                 {isAdmin ? (
                   <Button size="sm" variant="secondary" onClick={() => sheets.reopen.open()}>
@@ -273,12 +280,15 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
             </div>
           ) : null}
 
+          {!locked && seats.length > 0 ? <AmountModeCard bundle={bundle} payroll={payroll} /> : null}
+
           {/* Sticky roll-call bar */}
           {!locked && seats.length > 0 ? (
-            <div className="glass-thin sticky top-[calc(env(safe-area-inset-top)+57px)] z-20 -mx-4 mt-3 flex items-center gap-3 border-b border-white/50 px-4 py-2 lg:top-3 lg:mx-0 lg:rounded-[18px] lg:border lg:px-4">
+            <div className="glass-thin sticky top-[calc(env(safe-area-inset-top)+63px)] z-20 -mx-4 mt-3 flex items-center gap-4 border-b border-hairline px-4 py-2 lg:top-3 lg:mx-0 lg:rounded-[18px] lg:border lg:px-4">
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-semibold text-ink">{t('att.percentTitle')}</p>
                 <p className="num text-[12.5px] text-muted">{t('att.markedCount', { done: progress.marked, total: progress.total })}</p>
+                <Cord value={progress.total ? progress.marked / progress.total : 0} className="mb-1 mt-2 max-w-[420px]" />
               </div>
               <button
                 type="button"
@@ -307,7 +317,7 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
               }
             />
           ) : (
-            <div className="space-y-4 pt-3 lg:space-y-5 lg:pt-4">
+            <div className="space-y-3 pt-2.5 lg:space-y-5 lg:pt-4">
               {groups.map((g) => {
                 const all = g.seats.flatMap(subtree);
                 const open = all.filter((s) => s.direct_percent_bp == null).length;
@@ -339,7 +349,9 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
                               name={names(seat)}
                               replacedBy={childrenOf(seat.id).map(names)}
                               line={lines.get(seat.id)}
-                              showAmount={hasMoney}
+                              showAmount={showAmounts}
+                              onAmount={typing ? (p) => void run(() => setSeatAmount(gig.id, seat.id, p)) : undefined}
+                              over={diff > 0}
                               locked={locked}
                               onMore={() => sheets.actions.open({ seatId: seat.id })}
                               onSet={(bp) => setOne(seat, bp)}
@@ -368,7 +380,17 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
                             <span className="deva block text-[15px] font-semibold text-band">{b.label}</span>
                             <span className="block text-[12.5px] text-muted">{b.hint}</span>
                           </span>
-                          <span className="num text-[15px] font-semibold">{hasMoney ? formatRupees(b.amount) : '—'}</span>
+                          {typing ? (
+                            <AmountBox
+                              valuePaise={b.amount}
+                              typed={b.typed}
+                              invalid={diff > 0 && b.typed}
+                              label={t('man.amountFor', { name: b.label })}
+                              onCommit={(p) => void run(() => setBandAmounts(gig.id, { [BAND_FIELD[b.key]!]: p }))}
+                            />
+                          ) : (
+                            <span className="num text-[15px] font-semibold">{showAmounts ? formatRupees(b.amount) : '—'}</span>
+                          )}
                         </div>
                       ))
                     : null}
@@ -381,13 +403,13 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
         {/* Computers: payout panel beside the roll call */}
         <aside className="hidden lg:sticky lg:top-6 lg:mt-6 lg:block">
           <div className="overflow-hidden rounded-[22px] border border-hairline bg-card shadow-[var(--shadow-card)]">
-            <div className="bg-[radial-gradient(120%_140%_at_0%_0%,#2c4690_0%,#18285a_60%,#0f1a3d_100%)] px-5 pb-5 pt-4 text-white">
+            <div className="velvet px-5 pb-5 pt-4 text-white">
               <p className="text-[12.5px] font-medium text-white/65">{t('ws.net')}</p>
-              <p className="num mt-0.5 text-[30px] font-bold leading-tight text-[#f3cf86]">{hasMoney && payroll ? formatRupees(Math.max(0, payroll.netPoolPaise)) : '—'}</p>
+              <p className="font-display text-[44px] font-bold leading-[1.1] text-[#f0c873]">{hasMoney && payroll ? <Rolling paise={Math.max(0, payroll.netPoolPaise)} /> : '—'}</p>
               <div className="mt-3 grid grid-cols-2 gap-3 border-t border-white/15 pt-3">
                 <div>
                   <p className="text-[11.5px] text-white/60">{t('ws.perShare')}</p>
-                  <p className="num text-[17px] font-semibold">{hasMoney && payroll ? formatRupees(payroll.perFullSharePaise) : '—'}</p>
+                  <p className="num text-[17px] font-semibold">{hasMoney && payroll ? <Rolling paise={payroll.perFullSharePaise} /> : '—'}</p>
                 </div>
                 <div>
                   <p className="text-[11.5px] text-white/60">{t('ws.activeShares')}</p>
@@ -396,10 +418,11 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
               </div>
             </div>
             <dl className="space-y-2 px-5 py-4 text-[14px]">
-              <PanelRow label={t('sum.musicians')} value={hasMoney && payroll ? formatRupees(payroll.memberPayoutsPaise) : '—'} />
+              <PanelRow label={t('sum.musicians')} value={showAmounts && payroll ? formatRupees(payroll.memberPayoutsPaise) : '—'} />
               {payroll
-                ? bandLines(payroll, t).map((b) => <PanelRow key={b.key} label={b.label} value={hasMoney ? formatRupees(b.amount) : '—'} band />)
+                ? bandLines(payroll, t).map((b) => <PanelRow key={b.key} label={b.label} value={showAmounts ? formatRupees(b.amount) : '—'} band />)
                 : null}
+              {manual && payroll ? <DifferenceLine payroll={payroll} className="border-t border-hairline pt-2.5" /> : null}
               <div className="flex items-center justify-between border-t border-hairline pt-2.5 text-[13px] text-muted">
                 <span>{t('att.markedCount', { done: progress.marked, total: progress.total })}</span>
                 <span className="num font-semibold text-ink">{Math.round((progress.marked / Math.max(1, progress.total)) * 100)}%</span>
@@ -417,17 +440,26 @@ function Workspace({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollRes
       </main>
 
       {/* Phones: sticky thumb bar */}
-      <div className="pb-safe-2 glass fixed inset-x-0 bottom-0 z-30 border-t border-white/60 print-hidden lg:hidden">
+      <div className="pb-safe-2 fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-card print-hidden lg:hidden">
         <div className="px-safe mx-auto flex max-w-[640px] items-center gap-3 py-2.5">
           <button type="button" onClick={() => sheets.money.open()} className="flex min-w-0 flex-1 items-center gap-4 text-left">
-            <span>
-              <span className="block text-[11.5px] font-medium text-muted">{t('ws.activeShares')}</span>
-              <span className="num block text-[17px] font-bold">{payroll ? (payroll.activeShareMilli / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '—'}</span>
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-[11.5px] font-medium text-muted">{t('ws.perShare')}</span>
-              <span className="num block text-[17px] font-bold text-primary">{payroll && hasMoney ? formatRupees(payroll.perFullSharePaise) : '—'}</span>
-            </span>
+            {manual ? null : (
+              <span>
+                <span className="block text-[11.5px] font-medium text-muted">{t('ws.activeShares')}</span>
+                <span className="num block text-[17px] font-bold">{payroll ? (payroll.activeShareMilli / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '—'}</span>
+              </span>
+            )}
+            {manual ? (
+              <span className="min-w-0">
+                <span className="block truncate text-[11.5px] font-medium text-muted">{diff > 0 ? t('man.barOver') : t('man.barLeft')}</span>
+                <span className={cn('num block text-[17px] font-bold', diff > 0 ? 'text-danger' : diff < 0 ? 'text-warning-fg' : 'text-present-fg')}>{formatRupees(Math.abs(diff))}</span>
+              </span>
+            ) : (
+              <span className="min-w-0">
+                <span className="block truncate text-[11.5px] font-medium text-muted">{t('ws.perShare')}</span>
+                <span className="num block text-[17px] font-bold text-primary">{payroll && hasMoney ? <Rolling paise={payroll.perFullSharePaise} /> : '—'}</span>
+              </span>
+            )}
           </button>
           <Button size="lg" onClick={cta.onClick} className="shrink-0 px-4">
             {cta.label}
@@ -505,6 +537,8 @@ function SeatRow({
   locked,
   onMore,
   onSet,
+  onAmount,
+  over,
   t,
 }: {
   seat: Assignment;
@@ -517,29 +551,52 @@ function SeatRow({
   locked: boolean;
   onMore: () => void;
   onSet: (bp: number) => void;
+  /** manual mode: save the typed amount (null = calculated again) */
+  onAmount?: (paise: number | null) => void;
+  /** the typed amounts add up to more than there is to share */
+  over: boolean;
   t: ReturnType<typeof useI18n>['t'];
 }) {
   const bp = seat.direct_percent_bp;
+  if (locked) {
+    return (
+      <div className={cn('relative flex min-h-[44px] items-center gap-2.5 py-1 pl-3.5 pr-3.5 lg:min-h-[52px] lg:py-2 lg:pr-4 lg:pl-5', depth > 0 && 'bg-replaced-bg/35')} style={{ paddingLeft: depth ? 14 + depth * 16 : undefined }}>
+        <span className={cn('absolute bottom-0 left-0 top-0 w-[3px]', depth > 0 ? 'bg-replaced-fg/50' : tone.dot)} aria-hidden />
+        <span className="num w-6 shrink-0 text-[13px] text-muted">{seat.sr_no}</span>
+        <div className="min-w-0 flex-1">
+          <p className="deva break-words text-[15px] font-medium leading-snug lg:text-[16px]">{name}</p>
+          {replacedBy.length ? <p className="text-[12.5px] leading-snug text-replaced-fg">{t('att.replacedBy', { name: replacedBy.join(', ') })}</p> : null}
+        </div>
+        <span className={cn('num w-10 shrink-0 text-right text-[13.5px] font-semibold lg:w-12', bp === BP_FULL ? 'text-present-fg' : 'text-muted-strong')}>{bp != null ? formatPercent(bp) : '—'}</span>
+        <span className="num w-[62px] shrink-0 text-right text-[15px] lg:w-[84px] font-semibold text-ink">{showAmount && line ? formatRupees(line.amountPaise) : '—'}</span>
+      </div>
+    );
+  }
   return (
     <div className={cn('relative lg:flex lg:items-center lg:gap-4 lg:pr-3', depth > 0 && 'bg-replaced-bg/35')}>
       <span className={cn('absolute bottom-0 left-0 top-0 w-[3px]', depth > 0 ? 'bg-replaced-fg/50' : tone.dot)} aria-hidden />
-      <div className="flex min-h-[56px] items-center gap-2.5 py-2 pl-3.5 pr-1.5 lg:min-w-0 lg:flex-1 lg:pl-5" style={{ paddingLeft: depth ? 14 + depth * 16 : undefined }}>
+      <div className="flex min-h-[46px] items-center gap-2.5 pb-1 pt-1.5 pl-3.5 pr-1.5 lg:min-h-[56px] lg:py-2 lg:min-w-0 lg:flex-1 lg:pl-5" style={{ paddingLeft: depth ? 14 + depth * 16 : undefined }}>
         <span className="num w-6 shrink-0 text-[13px] text-muted">{seat.sr_no}</span>
         <div className="min-w-0 flex-1">
-          <p className="deva break-words text-[16px] font-medium leading-snug">{name}</p>
+          <p className="deva break-words text-[15px] font-medium leading-snug lg:text-[16px]">{name}</p>
           <p className="num flex flex-wrap items-center gap-x-1.5 text-[12.5px] leading-snug text-muted">
             {replacedBy.length ? <span className="text-replaced-fg">{t('att.replacedBy', { name: replacedBy.join(', ') })}</span> : null}
-            {bp != null ? <span>{formatPercent(bp)}</span> : null}
-            {bp != null && showAmount && line ? <span className="font-semibold text-ink">· {formatRupees(line.amountPaise)}</span> : null}
+            {!onAmount && showAmount && line && (bp != null || line.typed) ? (
+              <span className="font-semibold text-ink">
+                {formatRupees(line.amountPaise)}
+              </span>
+            ) : null}
+            {onAmount && line?.typed ? <span>{t('man.calc', { amt: formatRupees(line.autoPaise) })}</span> : null}
           </p>
         </div>
+        {onAmount && line ? <AmountBox valuePaise={line.amountPaise} typed={line.typed} invalid={over && line.typed} label={t('man.amountFor', { name })} onCommit={onAmount} /> : null}
         {!locked ? (
           <button type="button" onClick={onMore} aria-label={t('ra.title')} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-fill active:bg-fill lg:order-last">
             <MoreVertical className="h-5 w-5" />
           </button>
         ) : null}
       </div>
-      <div className="flex gap-1.5 pb-2.5 pl-12 pr-3 lg:w-[330px] lg:shrink-0 lg:py-2 lg:pl-0 lg:pr-0">
+      <div className="flex gap-1.5 pb-2 pl-3.5 pr-3 lg:w-[236px] lg:shrink-0 2xl:w-[330px] lg:py-2 lg:pl-0 lg:pr-0">
         {PERCENT_STEPS.map((step) => {
           const on = bp === step;
           return (

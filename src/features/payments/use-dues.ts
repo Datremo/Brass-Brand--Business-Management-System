@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { useGigList, useLedger, type GigListItem } from '@/data/hooks';
-import { gigPayStatus, planGigSettlement, type PayStatus, type SettleItem } from '@/lib/settle';
+import { useGigList, useLedger, useMemberMap, type GigListItem } from '@/data/hooks';
+import { gigPayStatus, planAllSettlements, type PayStatus, type SettleItem } from '@/lib/settle';
 
 export interface GigDues {
   item: GigListItem;
@@ -25,19 +25,24 @@ export interface Dues {
   members: MemberDues[];
   totalDuePaise: number;
   pendingGigs: number;
+  /** Already paid on the orders that still owe something: how far along the paying is. */
+  pendingPaidPaise: number;
 }
 
 /** Payment state of every finalized gig and who is still owed what, from the ledger. */
 export function useDues(): Dues | undefined {
   const list = useGigList();
   const ledger = useLedger();
+  const people = useMemberMap();
   return useMemo(() => {
-    if (!list || !ledger) return undefined;
+    if (!list || !ledger || !people) return undefined;
+    const sr = (id: string) => people.get(id)?.register_sr_no ?? 999; // register order, guests last
+    const plans = planAllSettlements(ledger); // one pass for every order
     const gigs: GigDues[] = list
       .filter((i) => i.gig.status === 'finalized')
       .map((item) => {
-        const plan = planGigSettlement(ledger, item.gig.id);
-        const owed = plan.filter((p) => p.duePaise > 0);
+        const plan = plans.get(item.gig.id) ?? [];
+        const owed = plan.filter((p) => p.duePaise > 0).sort((a, b) => sr(a.memberId) - sr(b.memberId));
         return {
           item,
           status: gigPayStatus(plan),
@@ -60,9 +65,10 @@ export function useDues(): Dues | undefined {
     return {
       gigs,
       byGig: new Map(gigs.map((g) => [g.item.gig.id, g])),
-      members: [...byMember.values()].sort((a, b) => b.duePaise - a.duePaise),
+      members: [...byMember.values()].sort((a, b) => b.duePaise - a.duePaise || sr(a.memberId) - sr(b.memberId)),
       totalDuePaise: gigs.reduce((a, g) => a + g.duePaise, 0),
       pendingGigs: gigs.filter((g) => g.duePaise > 0).length,
+      pendingPaidPaise: gigs.filter((g) => g.duePaise > 0).reduce((a, g) => a + g.paidPaise, 0),
     };
-  }, [list, ledger]);
+  }, [list, ledger, people]);
 }

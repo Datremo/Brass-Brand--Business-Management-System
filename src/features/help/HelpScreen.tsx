@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  BadgeIndianRupee, Calculator, CalendarRange, ChevronDown, ClipboardCheck, FileCheck2, HandCoins, Music2, Rocket, Search, UserPlus, Users,
+  BadgeIndianRupee, Calculator, CalendarRange, ChevronDown, ClipboardCheck, FileCheck2, HandCoins, Music2, Rocket, Search, UserPlus, Users, QrCode,
 } from 'lucide-react';
 import { BrandBar, PageHero } from '@/components/PageTop';
 import { Input } from '@/components/ui/field';
@@ -21,6 +21,7 @@ const ICONS: Record<HelpTopic['icon'], typeof Rocket> = {
   finish: FileCheck2,
   pay: HandCoins,
   history: CalendarRange,
+  website: QrCode,
   users: Users,
 };
 
@@ -55,7 +56,7 @@ function WorkedExample() {
   ];
   return (
     <section className="card overflow-hidden">
-      <div className="glass-dark px-4 py-3.5">
+      <div className="velvet px-4 py-3.5">
         <p className="text-[15.5px] font-semibold text-white">{L('Worked example', 'उदाहरणासह हिशोब')}</p>
         <p className="text-[13px] leading-snug text-white/70">
           {L('10 musicians: 8 at 100%, 2 at 50%. बँड 1 and बँड 2 always included. Rounding ₹10.', '10 वादक: 8 जण 100%, 2 जण 50%. बँड 1 व बँड 2 नेहमी. ₹10 पूर्णांक.')}

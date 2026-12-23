@@ -13,8 +13,11 @@ export interface GigBundle {
 export function toPayrollInput(b: GigBundle): PayrollInput {
   const f = b.financials;
   return {
-    seats: b.seats.map((s) => ({ id: s.id, memberId: s.member_id, percentBp: s.direct_percent_bp, replacesSeatId: s.replaces_assignment_id })),
+    seats: b.seats.map((s) => ({ id: s.id, memberId: s.member_id, percentBp: s.direct_percent_bp, typedPaise: s.locked_amount_paise, replacesSeatId: s.replaces_assignment_id })),
     roundingUnitPaise: b.gig.rounding_unit_paise,
+    manual: b.gig.manual_amounts
+      ? { band1Paise: b.gig.manual_band1_paise ?? null, band2Paise: b.gig.manual_band2_paise ?? null, bandFundPaise: b.gig.manual_fund_paise ?? null }
+      : null,
     money: {
       totalCallPaise: f?.total_call_paise ?? 0,
       tipsOtherPaise: f?.tips_other_paise ?? 0,

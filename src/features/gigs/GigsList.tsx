@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { AlertCircle, ArrowRight, CalendarDays, ChevronDown, CircleCheck, Percent, MoreHorizontal, PartyPopper, Plus, Users, Wallet, X } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AlertCircle, ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleCheck, Percent, MoreHorizontal, PartyPopper, Plus, Users, X } from 'lucide-react';
 import { TrumpetArt } from '@/components/Art';
 import { InstallCard } from '@/components/InstallPrompt';
+import { Cord, MarchPanel } from '@/components/March';
+import { Rolling } from '@/components/Rolling';
 import { BrandBar, PageHero } from '@/components/PageTop';
 import { Button } from '@/components/ui/button';
 import { EmptyState, Pill, Skeleton } from '@/components/ui/controls';
@@ -77,7 +78,7 @@ export function GigsList() {
       type="button"
       onClick={() => newGig.open()}
       aria-label={t('gigs.create')}
-      className="press flex h-11 items-center gap-1.5 rounded-full bg-gradient-to-b from-[#2c4690] to-primary-ink pl-3 pr-4 text-[14.5px] font-semibold text-white shadow-[0_6px_16px_rgb(24_40_90/0.3),inset_0_1px_0_rgb(255_255_255/0.18)] lg:h-12 lg:pl-4 lg:pr-5 lg:text-[15.5px]"
+      className="press flex h-11 items-center gap-1.5 rounded-full bg-primary pl-3 pr-4 text-[14.5px] font-semibold text-white lg:h-12 lg:pl-4 lg:pr-5 lg:text-[15.5px]"
     >
       <Plus className="h-5 w-5" strokeWidth={2.4} />
       <span className="whitespace-nowrap">{t('gigs.create')}</span>
@@ -129,9 +130,9 @@ export function GigsList() {
         ) : filtered.length === 0 ? (
           <p className="py-16 text-center text-[15px] text-muted">{t('gigs.noMatch')}</p>
         ) : (
-          <ul className="grid gap-2.5 pt-3 lg:grid-cols-2 lg:items-start lg:gap-3 2xl:grid-cols-3">
-            {filtered.map((item, i) => (
-              <OrderCard key={item.gig.id} item={item} pay={dues?.byGig.get(item.gig.id)} index={i} />
+          <ul className="grid gap-2 pt-2.5 lg:grid-cols-2 lg:items-start lg:gap-3 2xl:grid-cols-3">
+            {filtered.map((item) => (
+              <OrderCard key={item.gig.id} item={item} pay={dues?.byGig.get(item.gig.id)} />
             ))}
           </ul>
         )}
@@ -153,7 +154,7 @@ function FilterChip({ selected, count, onClick, children }: { selected: boolean;
       }}
       className={cn(
         'press flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[14px] font-semibold min-[400px]:gap-1.5 min-[400px]:px-3.5 min-[400px]:text-[14.5px]',
-        selected ? 'bg-primary-ink text-white shadow-[0_6px_14px_rgb(24_40_90/0.28)]' : 'border border-hairline-strong bg-card text-ink',
+        selected ? 'bg-primary-ink text-white' : 'border border-hairline-strong bg-card text-ink',
       )}
     >
       {children}
@@ -188,13 +189,13 @@ function DateFilter({ period, onPeriod, day, onDay }: { period: PeriodFilter; on
     <span
       className={cn(
         'press relative ml-auto flex h-10 shrink-0 items-center rounded-full text-[14px] font-semibold',
-        active ? 'bg-primary-ink text-white shadow-[0_6px_14px_rgb(24_40_90/0.28)]' : 'border border-hairline-strong bg-card text-ink',
+        active ? 'bg-primary-ink text-white' : 'border border-hairline-strong bg-card text-ink',
       )}
     >
       {day ? (
         <>
           <button type="button" onClick={openCalendar} aria-label={t('gigs.pickDate')} className="flex h-full items-center gap-1 pl-2.5 pr-0.5 min-[400px]:gap-1.5 min-[400px]:pl-3">
-            <CalendarDays className="hidden h-[17px] w-[17px] text-[#f3cf86] min-[400px]:block" />
+            <CalendarDays className="hidden h-[17px] w-[17px] text-[#f0c873] min-[400px]:block" />
             <span className="num whitespace-nowrap">{formatDate(day, { day: 'numeric', month: 'short' })}</span>
           </button>
           <button
@@ -211,7 +212,7 @@ function DateFilter({ period, onPeriod, day, onDay }: { period: PeriodFilter; on
         </>
       ) : (
         <label className="relative flex h-full cursor-pointer items-center gap-1 pl-2.5 pr-2 min-[400px]:pl-3 min-[400px]:pr-2.5">
-          <CalendarDays className={cn('h-[17px] w-[17px]', active ? 'text-[#f3cf86]' : 'text-primary')} />
+          <CalendarDays className={cn('h-[17px] w-[17px]', active ? 'text-[#f0c873]' : 'text-primary')} />
           {label ? <span className="whitespace-nowrap">{label}</span> : null}
           <ChevronDown className={cn('h-4 w-4', active ? 'text-white/70' : 'text-muted')} />
           <select
@@ -266,35 +267,19 @@ function PaymentsBanner({ dues }: { dues: Dues }) {
     );
   }
   return (
-    <button
-      type="button"
-      onClick={() => navigate('/payments')}
-      className="press relative mt-3 flex w-full items-center gap-3 overflow-hidden rounded-[20px] bg-[radial-gradient(120%_140%_at_0%_0%,#2f4a94_0%,#1c2c66_48%,#121c45_100%)] px-3.5 py-3 text-left text-white shadow-[0_10px_24px_rgb(18_28_69/0.24)] lg:gap-4 lg:px-5 lg:py-4"
-    >
-      <img
-        src="/login/trumpet.webp"
-        alt=""
-        aria-hidden
-        className="pointer-events-none absolute -bottom-5 -right-5 h-[96px] w-auto rotate-[-8deg] object-contain opacity-30 [mask-image:linear-gradient(to_left,black_30%,transparent)] lg:h-[120px]"
-      />
-      <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-[#f3cf86] ring-1 ring-white/15 lg:h-12 lg:w-12">
-        <Wallet className="h-5 w-5" />
-      </span>
-      <span className="relative min-w-0 flex-1">
-        <span className="block text-[12.5px] font-medium text-white/75">{t('pay.outstanding')}</span>
-        <span className="num block text-[clamp(21px,6vw,26px)] font-bold leading-tight tracking-[-0.01em]">{formatRupees(dues.totalDuePaise)}</span>
-        <span className="num block text-[12.5px] text-white/70">{t('pay.summary', { n: dues.members.length, g: dues.pendingGigs })}</span>
-      </span>
-      <span className="relative hidden h-10 w-px bg-white/20 min-[420px]:block" />
-      <span className="relative flex shrink-0 items-center gap-1.5 text-[14.5px] font-semibold text-[#f3cf86]">
-        <span className="hidden min-[420px]:inline">{t('pay.see')}</span>
-        <ArrowRight className="h-5 w-5" />
-      </span>
+    <button type="button" onClick={() => navigate('/payments')} className="press mt-3 block w-full">
+      <MarchPanel compact paidPaise={dues.pendingPaidPaise} duePaise={dues.totalDuePaise} action={<ChevronRight className="h-5 w-5 text-white/85" />}>
+        <span className="block text-[12.5px] font-medium text-white/85 lg:text-[13.5px]">{t('pay.outstanding')}</span>
+        <span className="font-display block text-[27px] font-bold leading-[1.1] text-[#f0c873] lg:text-[34px]">
+          <Rolling paise={dues.totalDuePaise} />
+        </span>
+        <span className="num block text-[12.5px] text-white/85 lg:text-[13.5px]">{t('pay.summary', { n: dues.members.length, g: dues.pendingGigs })}</span>
+      </MarchPanel>
     </button>
   );
 }
 
-function OrderCard({ item, pay, index }: { item: GigListItem; pay?: GigDues; index: number }) {
+function OrderCard({ item, pay }: { item: GigListItem; pay?: GigDues }) {
   const i18n = useI18n();
   const { t, formatDate } = i18n;
   const navigate = useNavigate();
@@ -311,13 +296,10 @@ function OrderCard({ item, pay, index }: { item: GigListItem; pay?: GigDues; ind
   const progress = open && item.seatCount > 0 ? item.marked / item.seatCount : null;
 
   return (
-    <motion.li
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ type: 'spring', stiffness: 340, damping: 32, delay: Math.min(index, 6) * 0.025 }}
-      className={cn('relative overflow-hidden rounded-[18px] border border-hairline bg-card shadow-[0_1px_2px_rgb(20_32_66/0.04),0_6px_18px_rgb(20_32_66/0.05)]', cancelled && 'opacity-70')}
+    <li
+      className={cn('relative overflow-hidden rounded-[18px] border border-hairline bg-card', cancelled && 'opacity-70')}
     >
-      <button type="button" onClick={() => navigate(`/gigs/${gig.id}`)} className="flex w-full items-stretch gap-3 p-3 pr-2.5 text-left">
+      <button type="button" onClick={() => navigate(`/gigs/${gig.id}`)} className="flex w-full items-stretch gap-2.5 px-3 py-2.5 pr-2.5 text-left lg:gap-3 lg:p-3.5">
         <DateTile iso={gig.gig_date} formatDate={formatDate} />
         <span className="min-w-0 flex-1">
           {/* Line 1: what + status (⋯ sits over the right edge) */}
@@ -336,7 +318,7 @@ function OrderCard({ item, pay, index }: { item: GigListItem; pay?: GigDues; ind
             </span>
           ) : null}
           {/* Line 3: people · marked · money */}
-          <span className="mt-1.5 flex items-center gap-x-2.5 text-[13px] text-muted-strong">
+          <span className="mt-1 flex items-center gap-x-2.5 text-[13px] text-muted-strong">
             <span className="num inline-flex shrink-0 items-center gap-1">
               <Users className="h-3.5 w-3.5 text-muted" />
               {item.seatCount}
@@ -354,9 +336,7 @@ function OrderCard({ item, pay, index }: { item: GigListItem; pay?: GigDues; ind
             </span>
           </span>
           {progress !== null ? (
-            <span className="mt-2 block h-1 overflow-hidden rounded-full bg-fill" aria-hidden>
-              <motion.span className="block h-full rounded-full bg-gradient-to-r from-primary to-brass" initial={{ width: 0 }} animate={{ width: `${Math.round(progress * 100)}%` }} transition={{ type: 'spring', stiffness: 140, damping: 24 }} />
-            </span>
+            <Cord value={progress} className="mb-1 mr-2 mt-2.5" />
           ) : null}
         </span>
       </button>
@@ -372,7 +352,7 @@ function OrderCard({ item, pay, index }: { item: GigListItem; pay?: GigDues; ind
       >
         <MoreHorizontal className="h-5 w-5" />
       </button>
-    </motion.li>
+    </li>
   );
 }
 

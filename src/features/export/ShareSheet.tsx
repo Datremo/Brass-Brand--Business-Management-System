@@ -16,7 +16,8 @@ import { buildRegister } from './register-data';
 import { RegisterPage } from './RegisterPage';
 import { pngToA4Pdf, renderPng } from './render';
 
-type Files = { png: File; pdf: File; previewUrl: string };
+/** The image is ready first; the PDF follows a moment later. */
+type Files = { png: File; pdf: File | null; previewUrl: string };
 
 export function ShareSheet({ bundle, payroll }: { bundle: GigBundle; payroll: PayrollResult | null }) {
   const sheet = useSheet('share');
@@ -49,15 +50,17 @@ export function ShareSheet({ bundle, payroll }: { bundle: GigBundle; payroll: Pa
       try {
         if (!pageRef.current) throw new Error('no node');
         const png = await renderPng(pageRef.current);
-        const pdf = await pngToA4Pdf(png, fileBase);
         if (cancelled) return;
         const pngFile = new File([png as BlobPart], `${fileBase}.png`, { type: 'image/png' });
-        const pdfFile = new File([pdf as BlobPart], `${fileBase}.pdf`, { type: 'application/pdf' });
         setFiles((old) => {
           if (old) URL.revokeObjectURL(old.previewUrl);
-          return { png: pngFile, pdf: pdfFile, previewUrl: URL.createObjectURL(pngFile) };
+          return { png: pngFile, pdf: null, previewUrl: URL.createObjectURL(pngFile) };
         });
         setState('ready');
+        const pdf = await pngToA4Pdf(png, fileBase);
+        if (cancelled) return;
+        const pdfFile = new File([pdf as BlobPart], `${fileBase}.pdf`, { type: 'application/pdf' });
+        setFiles((cur) => (cur ? { ...cur, pdf: pdfFile } : cur));
       } catch (e) {
         console.error(e);
         if (!cancelled) setState('error');
@@ -117,8 +120,8 @@ export function ShareSheet({ bundle, payroll }: { bundle: GigBundle; payroll: Pa
           </div>
           <div className="min-w-0 flex-1 space-y-2">
             <ShareButton icon={<ImageIcon className="h-5 w-5" />} label={t('ex.image')} primary disabled={busy} onClick={() => share(files?.png)} />
-            <ShareButton icon={<FileText className="h-5 w-5" />} label={t('ex.pdf')} disabled={busy} onClick={() => share(files?.pdf)} />
-            {state === 'rendering' ? <p className="text-[13px] text-muted">{t('ex.preparing')}</p> : null}
+            <ShareButton icon={<FileText className="h-5 w-5" />} label={t('ex.pdf')} disabled={busy || !files?.pdf} onClick={() => share(files?.pdf ?? undefined)} />
+            {state === 'rendering' || (state === 'ready' && !files?.pdf) ? <p className="text-[13px] text-muted">{t('ex.preparing')}</p> : null}
           </div>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2 pb-2">

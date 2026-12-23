@@ -54,6 +54,9 @@ export interface RegisterLabels {
   draft: string;
   draftText: string;
   rounding: (rupees: number) => string;
+  methodManual: string;
+  notGiven: string;
+  overGiven: string;
 }
 
 export const REGISTER_LABELS: Record<SheetLang, RegisterLabels> = {
@@ -89,6 +92,9 @@ export const REGISTER_LABELS: Record<SheetLang, RegisterLabels> = {
     draft: 'मसुदा — अंतिम नाही',
     draftText: 'मसुदा — अजून अंतिम नाही',
     rounding: (r) => `₹${r} पर्यंत खाली पूर्णांक; शिल्लक बँड फंडात`,
+    methodManual: 'रकमा हाताने भरल्या',
+    notGiven: 'वाटप न झालेली रक्कम',
+    overGiven: 'जास्त वाटलेली रक्कम',
   },
   en: {
     title: 'Attendance & Payout Sheet',
@@ -122,5 +128,8 @@ export const REGISTER_LABELS: Record<SheetLang, RegisterLabels> = {
     draft: 'Draft — not final',
     draftText: 'Draft — not final yet',
     rounding: (r) => `Rounded down to ₹${r}; remainder to the band fund`,
+    methodManual: 'Amounts entered by hand',
+    notGiven: 'Not given out',
+    overGiven: 'Given out too much',
   },
 };

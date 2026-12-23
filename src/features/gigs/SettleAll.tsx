@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
-import { Check, HandCoins, PartyPopper } from 'lucide-react';
+import { Check, PartyPopper } from 'lucide-react';
+import { MarchPanel } from '@/components/March';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/controls';
 import { Field, Input } from '@/components/ui/field';
@@ -17,6 +17,7 @@ import { formatRupees } from '@/lib/money';
 import { planGigSettlement } from '@/lib/settle';
 import { cn, todayISO } from '@/lib/utils';
 import { useSeatNames } from './GigSheets';
+import { AmountBox } from './ManualAmounts';
 
 function usePlan(bundle: GigBundle) {
   const ledger = useLedger();
@@ -39,25 +40,22 @@ export function SettleCard({ bundle }: { bundle: GigBundle }) {
       </div>
     );
   }
+  const paid = plan.reduce((a, p) => a + p.paidForGigPaise, 0);
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="glass-dark relative mt-3 flex flex-wrap items-center gap-3 overflow-hidden rounded-[20px] px-4 py-3.5">
-      <img
-        src="/login/procession.webp"
-        alt=""
-        aria-hidden
-        className="pointer-events-none absolute -bottom-1 right-28 hidden h-[60px] w-auto object-contain opacity-[0.14] min-[520px]:block [filter:brightness(0)_invert(1)]"
-      />
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-[#f3cf86]">
-        <HandCoins className="h-5 w-5" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-[15px] font-semibold text-white">{t('settle.cardTitle')}</p>
-        <p className="num text-[13px] text-white/70">{t('settle.cardBody', { amt: formatRupees(total), n: due.length })}</p>
-      </div>
-      <Button variant="brass" onClick={() => sheet.open()} className="shrink-0">
-        {t('settle.button')}
-      </Button>
-    </motion.div>
+    <MarchPanel
+      compact
+      className="mt-3"
+      paidPaise={paid}
+      duePaise={total}
+      action={
+        <Button variant="brass" onClick={() => sheet.open()} className="h-11 shrink-0 px-4">
+          {t('settle.button')}
+        </Button>
+      }
+    >
+      <p className="font-display text-[17px] font-bold leading-[1.15] text-white lg:text-[21px]">{t('settle.cardTitle')}</p>
+      <p className="num text-[12.5px] leading-snug text-white/85 lg:text-[14px]">{t('settle.cardBody', { amt: formatRupees(total), n: due.length })}</p>
+    </MarchPanel>
   );
 }
 
@@ -68,6 +66,8 @@ export function SettleAllSheet({ bundle }: { bundle: GigBundle }) {
   const plan = usePlan(bundle);
   const names = useSeatNames(bundle);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  /** amounts typed over what is due (paise), by member */
+  const [typed, setTyped] = useState<Record<string, number>>({});
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [date, setDate] = useState(todayISO());
   const [busy, setBusy] = useState(false);
@@ -88,11 +88,14 @@ export function SettleAllSheet({ bundle }: { bundle: GigBundle }) {
     if (!seeded.current && plan) {
       seeded.current = true;
       setPicked(new Set(due.map((d) => d.memberId)));
+      setTyped({});
     }
   }, [sheet.isOpen, plan, due]);
 
   const chosen = due.filter((d) => picked.has(d.memberId));
-  const total = chosen.reduce((a, d) => a + d.duePaise, 0);
+  const payOf = (d: (typeof due)[number]) => typed[d.memberId] ?? d.duePaise;
+  const over = chosen.filter((d) => payOf(d) > d.duePaise);
+  const total = chosen.reduce((a, d) => a + payOf(d), 0);
   const toggle = (id: string) =>
     setPicked((cur) => {
       const next = new Set(cur);
@@ -114,13 +117,13 @@ export function SettleAllSheet({ bundle }: { bundle: GigBundle }) {
           block
           size="lg"
           variant="success"
-          disabled={busy || chosen.length === 0}
+          disabled={busy || total === 0 || over.length > 0}
           onClick={async () => {
             setBusy(true);
             try {
               const n = await settleGig(
                 bundle.gig.id,
-                chosen.map((d) => ({ memberId: d.memberId, amountPaise: d.duePaise })),
+                chosen.map((d) => ({ memberId: d.memberId, amountPaise: payOf(d) })),
                 method,
                 date,
                 t('settle.note', { date: formatDate(bundle.gig.gig_date) }),
@@ -136,7 +139,7 @@ export function SettleAllSheet({ bundle }: { bundle: GigBundle }) {
           }}
         >
           <Check className="h-5 w-5" />
-          {t('settle.pay', { amt: formatRupees(total), n: chosen.length })}
+          {t('settle.pay', { amt: formatRupees(total), n: chosen.filter((d) => payOf(d) > 0).length })}
         </Button>
       }
     >
@@ -178,8 +181,8 @@ export function SettleAllSheet({ bundle }: { bundle: GigBundle }) {
               const seat = seatOfMember.get(d.memberId);
               const heldBack = d.earnedPaise - d.paidForGigPaise - d.duePaise;
               return (
-                <li key={d.memberId}>
-                  <button type="button" onClick={() => toggle(d.memberId)} aria-pressed={on} className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2 text-left">
+                <li key={d.memberId} className="flex items-center gap-2 pr-3">
+                  <button type="button" onClick={() => toggle(d.memberId)} aria-pressed={on} className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 pl-3.5 text-left">
                     <span
                       className={cn(
                         'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-colors',
@@ -192,10 +195,27 @@ export function SettleAllSheet({ bundle }: { bundle: GigBundle }) {
                     <span className="min-w-0 flex-1">
                       <span className="deva block break-words text-[15px] leading-snug text-ink">{seat ? names.get(seat.id) : d.memberId}</span>
                       {d.paidForGigPaise > 0 ? <span className="block text-[12px] text-muted">{t('settle.paidNote', { amt: formatRupees(d.paidForGigPaise) })}</span> : null}
+                      {payOf(d) > d.duePaise ? (
+                        <span className="num block text-[12px] font-medium text-danger">{t('settle.overDue', { amt: formatRupees(d.duePaise) })}</span>
+                      ) : payOf(d) < d.duePaise && on ? (
+                        <span className="num block text-[12px] text-muted">{t('settle.stillDue', { amt: formatRupees(d.duePaise - payOf(d)) })}</span>
+                      ) : null}
                       {heldBack > 0 ? <span className="block text-[12px] text-owes-fg">{t('settle.advanceNote', { amt: formatRupees(heldBack) })}</span> : null}
                     </span>
-                    <span className={cn('num shrink-0 text-[15.5px] font-semibold', on ? 'text-ink' : 'text-muted line-through')}>{formatRupees(d.duePaise)}</span>
                   </button>
+                  {on ? (
+                    <AmountBox
+                      valuePaise={payOf(d)}
+                      typed={typed[d.memberId] != null}
+                      invalid={payOf(d) > d.duePaise}
+                      label={t('man.amountFor', { name: seat ? (names.get(seat.id) ?? '') : '' })}
+                      onCommit={(p) =>
+                        setTyped(({ [d.memberId]: _, ...rest }) => (p == null ? rest : { ...rest, [d.memberId]: p }))
+                      }
+                    />
+                  ) : (
+                    <span className="num shrink-0 text-[15.5px] font-semibold text-muted line-through">{formatRupees(d.duePaise)}</span>
+                  )}
                 </li>
               );
             })}

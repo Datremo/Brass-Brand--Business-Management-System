@@ -38,7 +38,7 @@ export function SyncPill() {
   return (
     <button
       type="button"
-      onClick={() => navigate('/settings#sync')}
+      onClick={() => navigate('/settings?s=sync')}
       className={cn('flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-semibold min-[400px]:px-3', tone)}
       aria-label={label}
     >

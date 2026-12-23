@@ -54,14 +54,14 @@ export function PaymentHistory() {
         <Skeleton className="mt-3 h-[160px] rounded-[22px]" />
       ) : (
         <>
-          <motion.div layout transition={fluid} className="glass-dark mt-3 rounded-[22px] px-5 pb-5 pt-4 text-white lg:mt-4 lg:px-7">
+          <motion.div layout transition={fluid} className="velvet mt-3 rounded-[16px] px-4 py-3.5 text-white lg:mt-4 lg:flex lg:items-center lg:justify-between lg:gap-10 lg:rounded-[18px] lg:px-6">
             <p className="deva text-[15px] font-semibold text-white/85">
               {memberId ? memberName(members.get(memberId), pick) : t('pay.h.everyone')} <span className="font-normal text-white/60">· {label}</span>
             </p>
-            <dl className="mt-3 grid grid-cols-3 gap-3 lg:max-w-[720px] lg:gap-6">
+            <dl className="mt-2.5 grid grid-cols-3 gap-3 lg:mt-0 lg:gap-12">
               <div>
                 <dt className="text-[12.5px] text-white/65">{t('pay.h.given')}</dt>
-                <dd className="num mt-0.5 text-[clamp(20px,6vw,30px)] font-bold leading-none text-[#f3cf86]">{formatRupees(sum('payout'))}</dd>
+                <dd className="num mt-0.5 text-[clamp(20px,6vw,30px)] font-bold leading-none text-[#f0c873]">{formatRupees(sum('payout'))}</dd>
               </div>
               <div>
                 <dt className="text-[12.5px] text-white/65">{t('pay.h.advances')}</dt>

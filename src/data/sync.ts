@@ -18,15 +18,21 @@ export interface SyncStatus {
   attention: AttentionItem[];
 }
 
-/** Pull order respects foreign keys when a fresh phone downloads everything. */
-export const PULL_TABLES: SyncedTable[] = [
-  'bands', 'allowed_operators', 'instruments', 'ceremony_types', 'members', 'gigs', 'gig_sessions',
-  'gig_roster_assignments', 'session_attendance_logs', 'gig_financials', 'gig_settlements', 'gig_settlement_lines',
-  'ledger_transactions', 'audit_logs',
+/**
+ * Pulled in two waves; the tables of a wave download at the same time. `gigs` MUST come in an earlier
+ * wave than its children: finalize sends the gig's content_version, so that version may be older than
+ * the marks and amounts we hold (the server then refuses, safely) but never newer.
+ */
+export const PULL_WAVES: SyncedTable[][] = [
+  ['bands', 'allowed_operators', 'instruments', 'ceremony_types', 'members', 'gigs'],
+  ['gig_sessions', 'gig_roster_assignments', 'session_attendance_logs', 'gig_financials', 'gig_settlements', 'gig_settlement_lines', 'ledger_transactions', 'audit_logs'],
 ];
 
 const PAGE = 1000;
-const OVERLAP = 500; // re-read a window behind the cursor: sequence values can commit out of order
+// Re-read a window behind the cursor on EVERY pull: row_version is taken when a row is written, but two
+// phones' transactions can commit in the other order, so a lower number may appear after a higher one.
+// Rows we already have are skipped in apply(), so the overlap never re-renders a screen.
+const OVERLAP = 500;
 const BATCH = 200;
 
 interface PgError {
@@ -63,7 +69,6 @@ export class SyncEngine {
   private timer: ReturnType<typeof setInterval> | undefined;
   private channel: RealtimeChannel | null = null;
   private backoffMs = 0;
-  private firstPull = true;
   private disposers: (() => void)[] = [];
 
   constructor(private readonly supabase: SupabaseClient) {}
@@ -233,25 +238,29 @@ export class SyncEngine {
   }
 
   async pull(): Promise<void> {
-    const overlap = this.firstPull ? OVERLAP : 0;
-    for (const table of PULL_TABLES) {
-      let cursor = Math.max(0, (await getMeta<number>(`cursor:${table}`, 0)) - overlap);
-      for (;;) {
-        const { data, error } = await this.supabase.from(table).select('*').gt('row_version', cursor).order('row_version', { ascending: true }).limit(PAGE);
-        if (error) throw new Error(`${table}: ${error.message}`);
-        if (!data?.length) break;
-        await this.apply(table, data as Record<string, unknown>[]);
-        cursor = Number((data[data.length - 1] as { row_version: number }).row_version);
-        await setMeta(`cursor:${table}`, Math.max(cursor, await getMeta<number>(`cursor:${table}`, 0)));
-        if (data.length < PAGE) break;
-      }
+    for (const wave of PULL_WAVES) await Promise.all(wave.map((table) => this.pullTable(table)));
+  }
+
+  private async pullTable(table: SyncedTable): Promise<void> {
+    const start = await getMeta<number>(`cursor:${table}`, 0);
+    let cursor = Math.max(0, start - OVERLAP);
+    for (;;) {
+      const { data, error } = await this.supabase.from(table).select('*').gt('row_version', cursor).order('row_version', { ascending: true }).limit(PAGE);
+      if (error) throw new Error(`${table}: ${error.message}`);
+      if (!data?.length) break;
+      await this.apply(table, data as Record<string, unknown>[]);
+      cursor = Number((data[data.length - 1] as { row_version: number }).row_version);
+      if (cursor > start) await setMeta(`cursor:${table}`, cursor);
+      if (data.length < PAGE) break;
     }
-    this.firstPull = false;
   }
 
   /** Apply server rows; rows with pending local patches keep those fields on top (rebase). */
   private async apply(table: SyncedTable, rows: Record<string, unknown>[]): Promise<void> {
     const pk = pkOf(table);
+    const have = await db.table(table).bulkGet(rows.map((r) => String(r[pk])));
+    rows = rows.filter((r, i) => (have[i] as { row_version?: number } | undefined)?.row_version !== r.row_version);
+    if (!rows.length) return;
     await db.transaction('rw', [db.table(table), db.outbox], async () => {
       for (const row of rows) {
         const id = String(row[pk]);

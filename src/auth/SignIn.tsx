@@ -1,36 +1,11 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  ArrowLeft,
-  ArrowRight,
-  BookOpen,
-  CalendarDays,
-  ChevronDown,
-  Cloud,
-  CloudUpload,
-  Coins,
-  Eye,
-  EyeOff,
-  FlaskConical,
-  Info,
-  KeyRound,
-  Languages,
-  Loader2,
-  Lock,
-  MailCheck,
-  NotebookText,
-  Settings2,
-  ShieldCheck,
-  Users,
-  Wifi,
-  WifiOff,
-  Zap,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, Eye, EyeOff, Info, KeyRound, Languages, Loader2, Lock, Settings2, ShieldCheck, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { Petals, RiseWords, useLean } from '@/components/Stage';
 import { IosInstallSheet, isIos, isStandalone } from '@/components/InstallPrompt';
 import { useI18n, type Lang } from '@/i18n';
-import type { StringKey } from '@/i18n';
 import { errorKey } from '@/lib/errors';
 import { useIsDesktop } from '@/lib/use-media';
 import { cn } from '@/lib/utils';
@@ -39,12 +14,9 @@ import { getRememberMe } from '@/data/supabase';
 import { MIN_PASSWORD, useAuth } from './AuthProvider';
 
 /*
- * Login surface, built to the approved reference boards.
- * Mobile: dark festive hero (crest, gold title, feature tiles, trumpet + cap on velvet) with a light
- * card rising over it and a dusk procession along the bottom.
- * Desktop (≥1024px): full-bleed photo, brand story in the centre-left, frosted sign-in card on the right,
- * promise strip along the bottom.
- * All words are HTML (never baked into images); every photo/cutout keeps its aspect ratio.
+ * Signed-out screens. The band's photo and name carry the brand; the form stays plain white beside it.
+ * Phone: photo on top, form sheet over it, always inside one screen. Desktop (≥1024px): photo panel | form.
+ * All words are HTML (never baked into images).
  */
 
 const calm = { type: 'spring', stiffness: 220, damping: 30, mass: 1 } as const;
@@ -52,12 +24,8 @@ const ASSET = {
   crest: '/login/crest.webp',
   heroMobile: '/login/hero-mobile.webp',
   heroDesktop: '/login/hero-desktop.webp',
-  trumpet: '/login/trumpet.webp',
-  procession: '/login/procession.webp',
   cap: '/login/cap.webp',
 };
-
-const goldText = 'bg-[linear-gradient(180deg,#fff1c7_0%,#f2cd73_38%,#d69a3a_72%,#b88a35_100%)] bg-clip-text text-transparent';
 
 function useOnline() {
   const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
@@ -76,9 +44,9 @@ function useOnline() {
 
 // ─── Shared brand pieces ────────────────────────────────────────────────────
 
-const LANGS: { id: Lang; label: string; badge: string }[] = [
-  { id: 'mr', label: 'मराठी', badge: 'स' },
-  { id: 'en', label: 'English', badge: 'A' },
+const LANGS: { id: Lang; label: string }[] = [
+  { id: 'mr', label: 'मराठी' },
+  { id: 'en', label: 'English' },
 ];
 
 /** Language dropdown (a real <select> under the pill, so it opens the phone's own picker). */
@@ -89,15 +57,11 @@ export function LanguageSelector({ tone }: { tone: 'dark' | 'light' }) {
   return (
     <label
       className={cn(
-        'relative flex h-12 cursor-pointer items-center gap-2.5 rounded-full text-[15px] font-semibold outline-none focus-within:ring-[3px] focus-within:ring-[#6d5ce8]/50',
-        dark ? 'border border-white/45 bg-[#120e2c]/45 pl-4 pr-3.5 text-white backdrop-blur-md' : 'border border-[#cbd5e1] bg-white/75 pl-1.5 pr-4 text-[#111827]',
+        'relative flex h-11 cursor-pointer items-center gap-2 rounded-full px-3.5 text-[15px] font-semibold outline-none focus-within:ring-[3px] focus-within:ring-[#6b1226]/50',
+        dark ? 'border border-white/40 bg-[#2a0710]/70 text-white' : 'border border-hairline-strong bg-white text-ink hover:bg-fill',
       )}
     >
-      {dark ? (
-        <Languages className="h-[22px] w-[22px]" strokeWidth={1.8} />
-      ) : (
-        <span className="deva flex h-9 w-9 items-center justify-center rounded-full bg-[#1e1b4b] text-[15px] font-bold text-white">{cur.badge}</span>
-      )}
+      <Languages className={cn('h-5 w-5', !dark && 'text-primary')} strokeWidth={1.8} />
       <span className={cn(cur.id === 'mr' && 'deva')}>{cur.label}</span>
       <ChevronDown className="h-4 w-4 opacity-80" strokeWidth={2.4} />
       <select
@@ -116,334 +80,137 @@ export function LanguageSelector({ tone }: { tone: 'dark' | 'light' }) {
   );
 }
 
-function Swoosh({ className, tone = 'red' }: { className?: string; tone?: 'red' | 'violet' }) {
-  const id = `sw-${tone}`;
+const BAND_MR = 'कोळी राजा ब्रास बँड';
+
+/** The band's name over the photo. */
+function BrandWords({ className }: { className?: string }) {
   return (
-    <svg aria-hidden viewBox="0 0 220 22" className={className} preserveAspectRatio="none">
-      <defs>
-        <linearGradient id={id} x1="0" x2="1">
-          {tone === 'red' ? (
-            <>
-              <stop offset="0" stopColor="#7F1D1D" stopOpacity="0.2" />
-              <stop offset="0.45" stopColor="#dc2626" />
-              <stop offset="1" stopColor="#7F1D1D" stopOpacity="0.15" />
-            </>
-          ) : (
-            <>
-              <stop offset="0" stopColor="#4F46E5" />
-              <stop offset="1" stopColor="#a855f7" stopOpacity="0.2" />
-            </>
-          )}
-        </linearGradient>
-      </defs>
-      <path d="M4 16 C60 3 150 2 216 9 C150 7 70 9 4 16 Z" fill={`url(#${id})`} />
-    </svg>
-  );
-}
-
-function Crest({ className }: { className?: string }) {
-  return (
-    <img
-      src={ASSET.crest}
-      alt="कोळी राजा ब्रास बँड"
-      width={560}
-      height={450}
-      decoding="async"
-      className={cn('h-auto object-contain drop-shadow-[0_10px_30px_rgb(242_205_115/0.3)]', className)}
-    />
-  );
-}
-
-// ─── Mobile frame ───────────────────────────────────────────────────────────
-
-const MOBILE_TILES: { icon: typeof Users; en: string; mr: string }[] = [
-  { icon: Users, en: 'Roll Call', mr: 'हजेरी' },
-  { icon: Coins, en: 'Payouts', mr: 'रक्कम वाटप' },
-  { icon: CalendarDays, en: 'Sessions', mr: 'कार्यक्रम' },
-  { icon: NotebookText, en: 'Band Ledger', mr: 'नोंदवही' },
-];
-
-function Palm({ flip, className }: { flip?: boolean; className?: string }) {
-  return (
-    <svg aria-hidden viewBox="0 0 70 90" className={cn(className, flip && '-scale-x-100')} fill="#0c0920">
-      <path d="M33 90 C35 70 38 52 35 36 L38 36 C41 52 39 72 37 90 Z" />
-      <path d="M36 36 C26 24 12 24 2 34 C14 28 24 29 36 38 Z" />
-      <path d="M36 36 C30 20 18 12 6 14 C18 18 26 24 35 38 Z" />
-      <path d="M36 36 C38 20 46 10 58 8 C48 16 42 24 37 38 Z" />
-      <path d="M36 36 C48 26 60 26 69 34 C58 30 48 31 37 39 Z" />
-      <path d="M36 37 C44 40 52 48 54 58 C48 50 42 44 36 40 Z" />
-      <path d="M36 37 C28 42 22 50 22 60 C26 52 30 46 36 40 Z" />
-    </svg>
-  );
-}
-
-/** Dusk horizon: palms, string lights and the band marching home. */
-function DuskScene() {
-  return (
-    <div aria-hidden className="pointer-events-none relative h-[130px] overflow-hidden bg-[linear-gradient(180deg,#120e2c_0%,#271b4a_40%,#5b3463_74%,#b8684f_100%)]">
-      <div className="absolute inset-x-0 bottom-[14px] h-[6px] bg-[radial-gradient(circle,#fcd34d_1.2px,transparent_1.8px)] bg-[length:13px_6px] opacity-75" />
-      <Palm className="absolute bottom-2 left-[-6px] h-[86px] w-auto" />
-      <Palm className="absolute bottom-2 left-[38px] h-[64px] w-auto" flip />
-      <Palm className="absolute bottom-2 right-[30px] h-[70px] w-auto" />
-      <Palm className="absolute bottom-2 right-[-8px] h-[92px] w-auto" flip />
-      <img
-        src={ASSET.procession}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        className="absolute bottom-[12px] left-1/2 h-[64px] w-auto -translate-x-1/2 object-contain [filter:brightness(0)] opacity-90"
-      />
-      <div className="absolute inset-x-0 bottom-0 h-[14px] bg-[#0c0920]" />
+    <div className={className}>
+      <h1 lang="mr" className="font-display text-balance text-[clamp(34px,min(10.4vw,6.4dvh),54px)] font-extrabold leading-[1.12] lg:max-w-[7em] lg:text-[clamp(48px,min(6vw,13dvh),112px)]">
+        <RiseWords now delay={0.35} text={BAND_MR} wordClass="brass-text" />
+      </h1>
+      <p lang="en" className="text-[min(16px,4.2vw)] font-medium text-white/90 lg:mt-1 lg:text-[clamp(17px,1.5vw,24px)]">
+        Koli Raja Brass Band
+      </p>
     </div>
   );
 }
 
-/**
- * One screen on a phone: brand on top, the trumpet + cap "stage" takes whatever height is left,
- * and the sign-in card always sits fully inside the first view. Sizes scale with the screen height
- * (min of vw / vh), so short phones (iPhone SE) and tall ones both fit. The dusk scene follows below.
- */
-function MobileFrame({ children }: { children: ReactNode }) {
+/** The photo behind the name: it settles into place once, then leans a little with the mouse. */
+function StagePhoto({ src, position, scrim }: { src: string; position: string; scrim: string }) {
+  const lean = useLean(10);
   return (
-    <div className="relative min-h-dvh overflow-x-hidden bg-[#120e2c] text-white">
-      <div className="relative isolate flex min-h-dvh flex-col">
-        {/* Night backdrop: the top of the portrait photo, softened. */}
-        <div aria-hidden className="absolute inset-x-0 top-0 -z-10 h-[78%] overflow-hidden">
-          <img src={ASSET.heroMobile} alt="" className="h-full w-full scale-110 object-cover object-[50%_0%] opacity-60 blur-[3px]" />
-          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgb(18_14_44/0.55)_0%,rgb(30_20_70/0.55)_55%,#120e2c_100%)]" />
-          <div className="absolute -left-24 top-24 h-72 w-72 rounded-full bg-[#7c3aed]/30 blur-3xl" />
-          <div className="absolute -right-24 top-64 h-64 w-64 rounded-full bg-[#f59e0b]/20 blur-3xl" />
-        </div>
+    <div aria-hidden className="absolute inset-0 -z-10 overflow-hidden">
+      <motion.div style={{ x: lean.x, y: lean.y }} className="absolute -inset-4">
+        <img src={src} alt="" fetchPriority="high" className={cn('push-in h-full w-full object-cover', position)} />
+      </motion.div>
+      <div className={cn('absolute inset-0', scrim)} />
+      <Petals count={16} />
+    </div>
+  );
+}
 
-        <header className="pt-safe px-safe shrink-0">
-          <div className="flex justify-end pt-[min(12px,1.4dvh)]">
+// ─── Phone and tablet frame ─────────────────────────────────────────────────
+
+/** Photo and name take whatever height the form leaves, so signing in never needs scrolling.
+ *  dense: the longer steps; on short phones the name moves up beside the crest. */
+function MobileFrame({ children, dense }: { children: ReactNode; dense?: boolean }) {
+  return (
+    <div className="relative isolate flex min-h-dvh flex-col overflow-x-clip bg-[#2a0710] text-white">
+      <header className="pt-safe px-safe relative flex flex-1 flex-col">
+        <div className="absolute inset-x-0 -bottom-8 top-0 -z-10 sm:fixed sm:inset-0">
+          <StagePhoto src={ASSET.heroMobile} position="object-[42%_26%]" scrim="bg-[linear-gradient(180deg,rgb(42_7_16/0.5)_0%,rgb(42_7_16/0.1)_26%,rgb(42_7_16/0.78)_66%,rgb(42_7_16/0.92)_100%)]" />
+        </div>
+        <div className="flex items-center gap-2.5 pt-[min(12px,1.4dvh)]">
+          <img src={ASSET.crest} alt="" className="h-[clamp(40px,7dvh,64px)] w-auto" />
+          {dense ? (
+            <p lang="mr" className="font-display hidden max-w-[6em] text-[17px] font-bold leading-[1.15] text-[#f0c873] [@media(max-height:740px)]:block">
+              {BAND_MR}
+            </p>
+          ) : null}
+          <div className="ml-auto">
             <LanguageSelector tone="dark" />
           </div>
-          <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={calm} className="-mt-[min(26px,3dvh)] flex flex-col items-center text-center">
-            <Crest className="w-[min(26vw,10.5dvh,124px)]" />
-            <h1 className={cn('deva text-[min(9.4vw,4.5dvh,42px)] font-extrabold leading-[1.25] drop-shadow-[0_3px_10px_rgb(0_0_0/0.45)]', goldText)}>
-              कोळी राजा ब्रास बँड
-            </h1>
-            <Swoosh className="-mt-1 h-[min(16px,1.9dvh)] w-[56%]" />
-            <p className="mt-[min(6px,0.7dvh)] flex w-full max-w-[400px] items-center gap-3 text-[min(12.5px,3.2vw)] font-semibold tracking-[0.32em] text-white/90" lang="en">
-              <span className="h-px flex-1 bg-white/45" />
-              KOLI RAJA BRASS BAND
-              <span className="h-px flex-1 bg-white/45" />
-            </p>
-            <p className="deva mx-auto mt-[min(10px,1.2dvh)] max-w-[32ch] text-[min(14.5px,1.8dvh)] leading-normal text-white/90 [@media(max-height:900px)]:hidden">
-              हजेरी, शिफ्ट, रक्कम आणि संपूर्ण बँड व्यवस्थापन — आता एका स्मार्ट ॲपमध्ये.
-            </p>
-          </motion.div>
-          <motion.ul
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...calm, delay: 0.12 }}
-            className="mx-auto mt-[min(16px,1.8dvh)] grid max-w-[400px] grid-cols-4 gap-[clamp(8px,3vw,14px)] [@media(max-height:700px)]:hidden"
-          >
-            {MOBILE_TILES.map(({ icon: Icon, en, mr }) => (
-              <li
-                key={en}
-                className="flex h-[min(78px,8.6dvh)] flex-col items-center justify-center gap-0.5 rounded-[14px] border border-white/30 bg-[#120e2c]/35 px-0.5 text-center backdrop-blur-sm"
-              >
-                <Icon className="h-[min(22px,2.5dvh)] w-[min(22px,2.5dvh)] text-white" strokeWidth={1.8} />
-                <span className="mt-0.5 text-[min(11.5px,1.4dvh)] font-medium leading-tight text-white">{en}</span>
-                <span className="deva text-[min(10.5px,1.3dvh)] leading-tight text-white/85">({mr})</span>
-              </li>
-            ))}
-          </motion.ul>
-        </header>
-
-        {/* Stage: trumpet (left) and cap (right) resting on the card's top edge, sized to the space left. */}
-        <div aria-hidden className="relative min-h-[74px] flex-1 [max-height:300px] [@media(max-height:720px)]:min-h-[64px]">
-          <div className="absolute inset-0 overflow-hidden [mask-image:linear-gradient(180deg,transparent_0%,#000_40%)]">
-            <img src={ASSET.heroMobile} alt="" className="h-full w-full object-cover object-[50%_62%] opacity-80" />
-          </div>
-          <motion.img
-            src={ASSET.trumpet}
-            alt=""
-            decoding="async"
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ ...calm, delay: 0.22 }}
-            className="pointer-events-none absolute bottom-[-6px] left-[1%] z-[11] h-[74%] max-h-[150px] w-auto max-w-[64%] -scale-x-100 rotate-[-7deg] object-contain drop-shadow-[0_14px_20px_rgb(0_0_0/0.55)]"
-          />
-          <motion.img
-            src={ASSET.cap}
-            alt=""
-            decoding="async"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...calm, delay: 0.3 }}
-            className="pointer-events-none absolute bottom-[-16px] right-[2%] z-[11] h-[118%] max-h-[210px] w-auto max-w-[44%] object-contain drop-shadow-[0_14px_20px_rgb(0_0_0/0.55)]"
-          />
         </div>
-
-        <main className="px-safe relative z-10 shrink-0 pb-[max(env(safe-area-inset-bottom),12px)]">
-          <motion.div
-            initial={{ opacity: 0, y: 28 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...calm, delay: 0.08 }}
-            className="mx-auto w-full max-w-[460px] rounded-[28px] bg-[linear-gradient(180deg,#fbfaff,#f4f2fb)] p-[min(20px,2.4dvh)] px-5 text-[#111827] shadow-[0_30px_60px_-20px_rgb(0_0_0/0.6)] ring-1 ring-white/70 min-[400px]:px-6"
-          >
-            {children}
-          </motion.div>
-        </main>
-      </div>
-      <DuskScene />
+        <BrandWords className={cn('mt-auto pb-[min(22px,2.4dvh)] pt-2 sm:mx-auto sm:w-[460px]', dense && '[@media(max-height:740px)]:hidden')} />
+      </header>
+      <motion.main
+        initial={{ y: 48, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ ...calm, delay: 0.1 }}
+        className={cn(
+          'w-full shrink-0 rounded-t-[26px] bg-white px-5 pb-[max(env(safe-area-inset-bottom),min(18px,2.2dvh))] pt-[min(22px,2.6dvh)] text-ink sm:mx-auto sm:mb-[6dvh] sm:w-[460px] sm:rounded-[26px] sm:px-7',
+          dense && '[@media(max-height:740px)]:mt-2.5',
+        )}
+      >
+        {children}
+      </motion.main>
       <IosInstallSheet />
     </div>
   );
 }
 
-/** Three promises along the bottom of the mobile card (home view). */
-function CardTrustRow() {
-  const { t } = useI18n();
-  const items: { icon: typeof Wifi; a: StringKey; b: StringKey }[] = [
-    { icon: WifiOff, a: 'login.r.offline', b: 'login.r.offlineSub' },
-    { icon: Cloud, a: 'login.r.backup', b: 'login.r.backupSub' },
-    { icon: ShieldCheck, a: 'login.r.private', b: 'login.r.privateSub' },
-  ];
-  return (
-    <ul className="mt-[min(10px,1.2dvh)] flex items-stretch [@media(max-height:960px)]:hidden border-t border-[#111827]/8 pt-[min(12px,1.4dvh)]">
-      {items.map(({ icon: Icon, a, b }, i) => (
-        <li key={a} className={cn('flex flex-1 items-center justify-center gap-1.5 px-0.5', i > 0 && 'border-l border-[#111827]/12')}>
-          <Icon className="h-5 w-5 shrink-0 text-[#1f2937]" strokeWidth={1.6} />
-          <span className="min-w-0 whitespace-nowrap text-[11px] leading-[1.3] text-[#1f2937]">
-            <span className="block font-medium">{t(a)}</span>
-            <span className="block">{t(b)}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 // ─── Desktop frame ──────────────────────────────────────────────────────────
 
-const DESK_TILES: { icon: typeof Users; key: StringKey; tone: string }[] = [
-  { icon: Users, key: 'login.d.f1', tone: 'text-[#a78bfa] bg-[#7c3aed]/[0.16] border-[#a78bfa]/35' },
-  { icon: Coins, key: 'login.d.f2', tone: 'text-[#fbbf24] bg-[#b45309]/[0.2] border-[#fbbf24]/35' },
-  { icon: BookOpen, key: 'login.d.f3', tone: 'text-[#60a5fa] bg-[#2563eb]/[0.16] border-[#60a5fa]/35' },
-  { icon: CloudUpload, key: 'login.d.f4', tone: 'text-[#4ade80] bg-[#16a34a]/[0.14] border-[#4ade80]/30' },
-];
-
-function DesktopFooter() {
-  const { t } = useI18n();
-  const items: { icon: typeof Lock; key: StringKey }[] = [
-    { icon: Lock, key: 'login.foot.secure' },
-    { icon: CloudUpload, key: 'login.foot.backup' },
-    { icon: Wifi, key: 'login.foot.offline' },
-    { icon: Zap, key: 'login.foot.fast' },
-  ];
+/** Shrinks the form just enough to fit a short window, so signing in never needs scrolling. */
+function FitHeight({ children }: { children: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const fit = () => {
+      // offsetHeight ignores the transform, so measuring never feeds back into itself.
+      if (outer.current && inner.current) setScale(Math.max(0.6, Math.min(1, outer.current.clientHeight / inner.current.offsetHeight)));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    if (outer.current) ro.observe(outer.current);
+    if (inner.current) ro.observe(inner.current);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <footer className="relative mx-[4vw] shrink-0 border-t border-white/15 py-[min(20px,2vh)]">
-      <ul className="flex flex-wrap items-center justify-center gap-y-2">
-        {items.map(({ icon: Icon, key }, i) => (
-          <li key={key} className={cn('flex items-center gap-3 px-[clamp(16px,2.6vw,48px)] text-[clamp(13px,min(1.1vw,1.9vh),16px)] text-white/85', i > 0 && 'border-l border-white/25')}>
-            <Icon className="h-[22px] w-[22px] text-white/90" strokeWidth={1.7} />
-            {t(key)}
-          </li>
-        ))}
-      </ul>
-    </footer>
-  );
-}
-
-/** Faint band silhouettes and soft waves at the foot of the desktop card. */
-function CardFoot() {
-  return (
-    <div aria-hidden className="pointer-events-none relative -mx-[clamp(28px,2.8vw,52px)] mt-auto h-[min(104px,8.5vh)] min-h-[44px] shrink-0 overflow-hidden rounded-b-[40px] pt-[min(20px,2vh)]">
-      <img
-        src={ASSET.procession}
-        alt=""
-        decoding="async"
-        className="absolute bottom-[min(26px,2.6vh)] right-[8%] h-[min(96px,9.5vh)] w-auto object-contain opacity-[0.09] [filter:brightness(0)]"
-      />
-      <svg viewBox="0 0 600 80" preserveAspectRatio="none" className="absolute inset-x-0 bottom-0 h-[64px] w-full">
-        <path d="M0 50 C120 20 240 70 360 44 C460 22 540 34 600 26 L600 80 L0 80 Z" fill="#ede9fe" opacity="0.8" />
-        <path d="M0 64 C140 44 260 78 400 58 C480 47 550 52 600 46 L600 80 L0 80 Z" fill="#fde7d9" opacity="0.75" />
-      </svg>
+    <div ref={outer} className="flex min-h-0 flex-1 items-center">
+      <div ref={inner} className="mx-auto w-full max-w-[400px] shrink-0" style={{ transform: scale < 1 ? `scale(${scale})` : undefined }}>
+        {children}
+      </div>
     </div>
   );
 }
 
 function DesktopFrame({ children }: { children: ReactNode }) {
   const { t } = useI18n();
+  // This screen never scrolls: without the reserved scrollbar strip the white reaches the window's edge.
+  useLayoutEffect(() => {
+    document.documentElement.style.scrollbarGutter = 'auto';
+    return () => {
+      document.documentElement.style.scrollbarGutter = '';
+    };
+  }, []);
   return (
-    <div className="relative isolate flex h-dvh flex-col overflow-hidden bg-[#161130] text-white">
-      <div aria-hidden className="absolute inset-0 -z-10">
-        <img src={ASSET.heroDesktop} alt="" className="h-full w-full scale-[1.04] object-cover object-[0%_50%] blur-[3px]" />
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgb(22_16_48/0.3)_0%,rgb(22_16_48/0.74)_20%,rgb(24_18_54/0.8)_52%,rgb(30_22_62/0.62)_100%)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_30%_40%,rgb(109_40_217/0.18),transparent_60%)]" />
-      </div>
-
-      {/* Foreground brass: only the bell shows, at the left edge. */}
-      <motion.img
-        src={ASSET.trumpet}
-        alt=""
-        aria-hidden
-        decoding="async"
-        initial={{ opacity: 0, x: -40, rotate: -8 }}
-        animate={{ opacity: 1, x: 0, rotate: -14 }}
-        transition={{ ...calm, delay: 0.2 }}
-        className="pointer-events-none absolute left-[calc(clamp(560px,44vw,860px)*-0.7)] top-[24%] -z-[5] w-[clamp(560px,44vw,860px)] object-contain drop-shadow-[0_24px_40px_rgb(0_0_0/0.6)]"
-      />
-
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(420px,min(560px,40vw))] items-center gap-[4vw] py-[3vh] pl-[clamp(120px,11vw,240px)] pr-[3.5vw]">
-        <motion.section initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={calm} className="mx-auto flex w-full max-w-[640px] flex-col items-center text-center">
-          <Crest className="w-[min(10vw,16vh,180px)]" />
-          <h1 className="deva mt-1 text-[min(4.6vw,7.2vh,80px)] font-extrabold leading-[1.08] text-white drop-shadow-[0_4px_18px_rgb(0_0_0/0.5)]">
-            कोळी राजा
-            <br />
-            ब्रास बँड
-          </h1>
-          <Swoosh className="-mt-1 h-[min(16px,1.8vh)] w-[44%]" />
-          <p className="mt-[min(16px,1.6vh)] text-[min(1.15vw,2vh,19px)] font-medium tracking-[0.5em] text-white/90" lang="en">
-            BAND MANAGEMENT OS
-          </p>
-          <div aria-hidden className="mt-[min(12px,1.2vh)] flex items-center gap-2">
-            <span className="h-px w-20 bg-gradient-to-r from-transparent to-[#e7bd62]" />
-            {[0, 1, 2].map((i) => (
-              <span key={i} className="h-2.5 w-2.5 rotate-45 border-2 border-[#e7bd62]" />
-            ))}
-            <span className="h-px w-20 bg-gradient-to-l from-transparent to-[#e7bd62]" />
-          </div>
-          <p className="mt-[min(20px,2vh)] max-w-[34ch] text-[clamp(15px,min(1.35vw,2.3vh),22px)] leading-relaxed text-white/90">{t('login.d.desc')}</p>
-          <ul className="mt-[min(32px,3.2vh)] grid w-full grid-cols-4 gap-[min(16px,1.2vw)]">
-            {DESK_TILES.map(({ icon: Icon, key, tone }) => (
-              <li key={key} className={cn('flex h-[min(132px,14.5vh)] flex-col items-center justify-center gap-[min(12px,1.2vh)] rounded-[16px] border px-2 backdrop-blur-sm', tone)}>
-                <Icon className="h-[min(40px,4.2vh)] w-[min(40px,4.2vh)]" strokeWidth={1.6} />
-                <span className="text-[clamp(12.5px,min(1.05vw,1.75vh),15px)] font-semibold leading-snug text-white">{t(key)}</span>
-              </li>
-            ))}
-          </ul>
-        </motion.section>
-
-        <motion.section
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ ...calm, delay: 0.1 }}
-          className="relative max-h-full w-full overflow-y-auto overflow-x-hidden rounded-[40px] [scrollbar-width:none] bg-[linear-gradient(160deg,rgb(255_255_255/0.95),rgb(250_246_255/0.9)_55%,rgb(255_247_242/0.9))] flex flex-col px-[clamp(28px,2.8vw,52px)] pt-[min(72px,6.4vh)] text-[#111827] shadow-[0_40px_90px_-30px_rgb(0_0_0/0.65)] ring-1 ring-white/70 backdrop-blur-2xl"
-        >
-          <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 h-64 w-[26rem] rounded-full bg-[#fbcfe8]/40 blur-3xl" />
-          <div className="absolute right-6 top-6">
-            <LanguageSelector tone="light" />
-          </div>
-          <div className="relative">{children}</div>
-          {/* In the flow, after the content: it can only ever sit below the last row, never over it. */}
-          <CardFoot />
-        </motion.section>
-      </div>
-      <DesktopFooter />
+    <div className="grid h-dvh grid-cols-[minmax(0,1.32fr)_minmax(440px,1fr)] overflow-hidden bg-white p-3 text-ink">
+      <section className="relative isolate flex flex-col justify-between overflow-hidden rounded-[24px] bg-[#2a0710] p-[clamp(24px,3vw,56px)] text-white">
+        <StagePhoto src={ASSET.heroDesktop} position="object-[40%_50%]" scrim="bg-[linear-gradient(to_top,rgb(42_7_16/0.94)_0%,rgb(42_7_16/0.62)_34%,rgb(42_7_16/0.06)_66%,rgb(42_7_16/0.4)_100%)]" />
+        <img src={ASSET.crest} alt="" className="h-[clamp(56px,11dvh,104px)] w-auto self-start" />
+        <div>
+          <BrandWords />
+          <p className="mt-[min(16px,1.8dvh)] max-w-[40ch] text-[clamp(15px,1.25vw,20px)] leading-relaxed text-white/90">{t('login.d.desc')}</p>
+        </div>
+      </section>
+      <main className="flex min-h-0 flex-col px-[clamp(24px,4vw,72px)] pb-6 pt-2">
+        <div className="flex shrink-0 justify-end">
+          <LanguageSelector tone="light" />
+        </div>
+        <FitHeight>{children}</FitHeight>
+      </main>
       <IosInstallSheet />
     </div>
   );
 }
 
 /** Page frame shared by every signed-out screen. The card's content changes; the brand stays. */
-function LoginLayout({ children }: { children: ReactNode }) {
+function LoginLayout({ children, dense }: { children: ReactNode; dense?: boolean }) {
   const desktop = useIsDesktop();
-  return desktop ? <DesktopFrame>{children}</DesktopFrame> : <MobileFrame>{children}</MobileFrame>;
+  return desktop ? <DesktopFrame>{children}</DesktopFrame> : <MobileFrame dense={dense}>{children}</MobileFrame>;
 }
 
 // ─── Card building blocks ──────────────────────────────────────────────────
@@ -456,17 +223,16 @@ function View({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
-function Heading({ icon, title, sub }: { icon?: ReactNode; title: string; sub?: ReactNode }) {
+function Heading({ title, sub }: { title: string; sub?: ReactNode }) {
   return (
-    <div className="mb-6">
-      {icon ? <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#4F46E5]/10 text-[#4F46E5]">{icon}</div> : null}
-      <h2 className="text-[clamp(25px,7vw,30px)] font-bold leading-[1.2] tracking-[-0.02em] text-[#111827] lg:text-[clamp(32px,2.6vw,38px)]">{title}</h2>
-      {sub ? <p className="mt-2 text-[15px] leading-relaxed text-[#64748B] lg:text-[16.5px]">{sub}</p> : null}
+    <div className="mb-[min(16px,1.6dvh)]">
+      <h2 className="font-display text-[clamp(24px,3.9dvh,28px)] font-bold leading-[1.2] text-ink lg:text-[34px]">{title}</h2>
+      {sub ? <p className="mt-1 text-[14px] leading-snug text-muted-strong lg:text-[15px]">{sub}</p> : null}
     </div>
   );
 }
 
-/** Main action on every auth step: violet-to-navy pill (taller on desktop), spinner while busy. */
+/** Main action on every auth step; spinner while busy. */
 function SubmitPill({ busy, disabled, children }: { busy: boolean; disabled?: boolean; children: ReactNode }) {
   return (
     <button
@@ -474,10 +240,11 @@ function SubmitPill({ busy, disabled, children }: { busy: boolean; disabled?: bo
       disabled={busy || disabled}
       aria-busy={busy}
       className={cn(
-        'group relative flex h-[min(54px,6.6dvh)] min-h-[48px] w-full items-center justify-center gap-2.5 rounded-full px-6 text-[17px] font-semibold text-white lg:h-[min(60px,7vh)] lg:text-[18px]',
-        'bg-[linear-gradient(90deg,#5a3bc0_0%,#3b2a8c_48%,#1c1a4a_100%)] shadow-[inset_0_1px_0_rgb(255_255_255/0.2),0_14px_28px_-12px_rgb(60_40_160/0.7)]',
-        'outline-none transition-[transform,filter,opacity] duration-200 hover:brightness-110 focus-visible:ring-[3px] focus-visible:ring-[#6d5ce8]/60 focus-visible:ring-offset-2 active:scale-[0.985]',
-        'disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:brightness-100',
+        'group relative flex h-[min(54px,6.6dvh)] min-h-[48px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-[13px] bg-primary px-6 text-[16.5px] font-semibold text-white lg:h-[52px]',
+        'outline-none transition-[transform,background-color,color] duration-200 hover:bg-primary-hover focus-visible:ring-[3px] focus-visible:ring-primary/50 focus-visible:ring-offset-2 active:scale-[0.985]',
+        // Light runs across the button once when the mouse arrives.
+        'after:absolute after:inset-y-0 after:-left-1/3 after:w-1/4 after:-skew-x-12 after:bg-white/20 hover:enabled:after:left-[115%] hover:enabled:after:transition-[left] hover:enabled:after:duration-700',
+        'disabled:cursor-not-allowed disabled:bg-[#efe7e9] disabled:text-[#85767b]',
       )}
     >
       {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : null}
@@ -487,46 +254,16 @@ function SubmitPill({ busy, disabled, children }: { busy: boolean; disabled?: bo
   );
 }
 
-function OrDivider({ bold, compact }: { bold?: boolean; compact?: boolean }) {
-  const { t } = useI18n();
-  return (
-    <div className={cn('flex items-center gap-4', compact ? 'my-[min(12px,1.4dvh)] text-[13.5px]' : 'my-[min(20px,2vh)] text-[15px]', bold ? 'font-bold text-[#111827]' : 'font-medium text-[#64748B]')}>
-      <span className="h-px flex-1 bg-[#111827]/12" />
-      {t('login.or')}
-      <span className="h-px flex-1 bg-[#111827]/12" />
-    </div>
-  );
-}
-
-/** Mobile secondary: outlined violet pill. */
+/** Second choice under the main action. */
 function OutlinePill({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="press flex h-[min(52px,6.2dvh)] min-h-[48px] w-full items-center justify-center gap-3 rounded-full border-[1.5px] border-[#5a3bc0] bg-white/60 px-4 text-[16px] font-semibold whitespace-nowrap text-[#4527a0] outline-none hover:bg-[#5a3bc0]/[0.05] focus-visible:ring-[3px] focus-visible:ring-[#6d5ce8]/40"
+      className="press flex h-[min(52px,6.2dvh)] min-h-[48px] w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-[13px] border border-hairline-strong bg-white px-4 text-[16px] font-semibold text-primary outline-none hover:bg-fill focus-visible:ring-[3px] focus-visible:ring-primary/40 lg:h-[52px]"
     >
       {icon}
       {label}
-    </button>
-  );
-}
-
-/** Desktop secondary: bordered row with icon | title + line, arrow. */
-function OutlineRow({ icon, title, sub, onClick }: { icon: ReactNode; title: string; sub?: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="press flex min-h-[min(76px,8.4vh)] w-full items-center rounded-[18px] border border-[#cbd5e1] bg-white/80 py-2 pr-6 text-left outline-none transition-colors hover:border-[#6366f1]/50 hover:bg-white focus-visible:ring-[4px] focus-visible:ring-[#6366f1]/25"
-    >
-      <span className="flex w-[76px] shrink-0 justify-center text-[#312e81]">{icon}</span>
-      <span className="h-9 w-px bg-[#e2e8f0]" />
-      <span className="min-w-0 flex-1 pl-5">
-        <span className="block text-[19px] font-bold text-[#111827]">{title}</span>
-        {sub ? <span className="block text-[13.5px] leading-snug text-[#475569] [@media(max-height:800px)]:hidden">{sub}</span> : null}
-      </span>
-      <ArrowRight className="h-6 w-6 shrink-0 text-[#111827]" strokeWidth={2} />
     </button>
   );
 }
@@ -544,7 +281,7 @@ function StatusNote({ tone, title, children }: { tone: Tone; title?: string; chi
       className={cn(
         'mt-4 flex items-start gap-2.5 rounded-2xl px-3.5 py-3 text-[14px] leading-snug',
         tone === 'error' && 'bg-[#7F1D1D]/[0.07] text-[#7F1D1D] ring-1 ring-[#7F1D1D]/15',
-        tone === 'info' && 'bg-[#4F46E5]/[0.07] text-[#3730a3] ring-1 ring-[#4F46E5]/15',
+        tone === 'info' && 'bg-[#7a1730]/[0.07] text-[#5a0e1f] ring-1 ring-[#7a1730]/15',
         tone === 'offline' && 'bg-[#B88A35]/10 text-[#6b4e17] ring-1 ring-[#B88A35]/25',
       )}
     >
@@ -577,7 +314,7 @@ function PasswordInput({ id, value, onChange, autoComplete }: { id: string; valu
 
 function LinkButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="press rounded-lg px-1 py-2.5 text-[14px] font-semibold text-[#4F46E5] hover:text-[#4338ca]">
+    <button type="button" onClick={onClick} className="press rounded-lg px-1 py-2.5 text-[14px] font-semibold text-[#7a1730] hover:text-[#560d1d]">
       {children}
     </button>
   );
@@ -586,7 +323,7 @@ function LinkButton({ children, onClick }: { children: ReactNode; onClick: () =>
 function BackRow({ onClick, label }: { onClick: () => void; label?: string }) {
   const { t } = useI18n();
   return (
-    <button type="button" onClick={onClick} className="press -ml-2 mb-3 flex h-11 items-center gap-1.5 rounded-xl px-2 text-[14px] font-semibold text-[#64748B] hover:bg-[#111827]/5">
+    <button type="button" onClick={onClick} className="press -ml-2 -mt-1 mb-[min(4px,0.3dvh)] flex h-[clamp(32px,5dvh,40px)] items-center gap-1.5 rounded-xl px-2 text-[14px] font-semibold text-[#6b6165] hover:bg-[#1f1a1c]/5">
       <ArrowLeft className="h-4 w-4" />
       {label ?? t('auth.backToSignIn')}
     </button>
@@ -647,7 +384,7 @@ function ResendRow({ onResend }: { onResend: () => Promise<void> }) {
             setBusy(false);
           }
         }}
-        className="press num rounded-lg px-2 py-2.5 text-[14px] font-semibold text-[#4F46E5] hover:text-[#4338ca] disabled:text-[#94a3b8]"
+        className="press num rounded-lg px-2 py-2.5 text-[14px] font-semibold text-[#7a1730] hover:text-[#560d1d] disabled:text-[#a3989c]"
       >
         {left > 0 ? t('auth.resendIn', { s: left }) : t('auth.resend')}
       </button>
@@ -658,12 +395,12 @@ function ResendRow({ onResend }: { onResend: () => Promise<void> }) {
 function RememberMe({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   const { t } = useI18n();
   return (
-    <label className="flex min-h-11 cursor-pointer select-none items-center gap-3 text-[14.5px] text-[#334155] lg:min-h-9">
+    <label className="flex min-h-10 cursor-pointer select-none items-center gap-3 text-[14px] text-[#574d51] lg:min-h-8">
       <input
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="h-5 w-5 shrink-0 cursor-pointer rounded-md accent-[#4F46E5]"
+        className="h-5 w-5 shrink-0 cursor-pointer rounded-md accent-[#7a1730]"
       />
       {t('auth.remember')}
     </label>
@@ -674,7 +411,6 @@ export function SignInScreen() {
   const { t } = useI18n();
   const auth = useAuth();
   const online = useOnline();
-  const desktop = useIsDesktop();
   const [mode, setMode] = useState<Mode>('home');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -727,7 +463,6 @@ export function SignInScreen() {
   });
 
   const onDemo = () => void run('demo', auth.startDemo)();
-  const demoIcon = busy === 'demo' ? <Loader2 className="h-6 w-6 animate-spin" /> : <FlaskConical className="h-6 w-6" strokeWidth={1.8} />;
 
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const needsNet = !auth.isDemo && !online;
@@ -776,7 +511,7 @@ export function SignInScreen() {
           <button
             type="button"
             onClick={() => go('forgot')}
-            className="press -my-2 rounded-lg px-1 py-2 text-[13.5px] font-semibold text-[#4F46E5] hover:text-[#4338ca]"
+            className="press -my-2 rounded-lg px-1 py-2 text-[13.5px] font-semibold text-[#7a1730] hover:text-[#560d1d]"
           >
             {t('auth.forgot')}
           </button>
@@ -790,55 +525,38 @@ export function SignInScreen() {
     </form>
   );
 
-  const firstTimeIcon = <KeyRound className={desktop ? 'h-6 w-6' : 'h-5 w-5'} strokeWidth={1.8} />;
+  const firstTimeIcon = <KeyRound className="h-5 w-5" strokeWidth={1.8} />;
 
-  const home = desktop ? (
-    <View id="home-d">
-      <h2 className="text-[min(2.9vw,5vh,44px)] font-extrabold leading-[1.1] tracking-[-0.025em] text-[#111827]">{t('login.dTitle')}</h2>
-      <Swoosh tone="violet" className="-mt-0.5 h-[10px] w-[150px]" />
-      <p className="mt-[min(12px,1.2vh)] max-w-[40ch] text-[clamp(14.5px,min(1.2vw,1.9vh),18px)] leading-relaxed text-[#475569] [@media(max-height:780px)]:hidden">{t('login.dSub')}</p>
-      <div className="mt-[min(24px,2.2vh)]">{signInForm}</div>
-      <p className="mx-auto mt-[min(14px,1.4vh)] flex w-fit items-center gap-2.5 rounded-full bg-[#ecfdf3] px-5 py-[min(8px,0.8vh)] text-[14px] text-[#14532d] ring-1 ring-[#bbf7d0]">
-        <ShieldCheck className="h-5 w-5 shrink-0 fill-[#16a34a] text-white" />
-        {t('login.approved')}
-      </p>
-      <OrDivider bold compact />
-      <div className="grid gap-3">
-        <OutlineRow icon={firstTimeIcon} title={t('auth.firstTime')} sub={t('auth.firstTimeSub')} onClick={() => go('create')} />
-        {auth.isDemo ? <OutlineRow icon={demoIcon} title={t('login.demoDesk')} sub={t('login.demoSubDesk')} onClick={onDemo} /> : null}
-      </div>
-    </View>
-  ) : (
+  const home = (
     <View id="home-m">
-      <div className="mb-[min(14px,1.6dvh)] text-center">
-        <h2 className="text-[min(23px,5.9vw,2.9dvh)] font-bold leading-tight tracking-[-0.02em] text-[#111827]">{t('login.mTitle')}</h2>
-        <p className="mt-1 text-[min(14.5px,1.8dvh)] text-[#475569]">{t('login.mSub')}</p>
-      </div>
+      <Heading title={t('login.mTitle')} sub={<span className="[@media(max-height:660px)]:hidden">{t('login.mSub')}</span>} />
       {signInForm}
       <div className="mt-[min(10px,1.2dvh)]">
         <OutlinePill icon={firstTimeIcon} label={t('auth.firstTimeShort')} onClick={() => go('create')} />
       </div>
       {auth.isDemo ? (
         <div className="-mb-1 mt-1 text-center">
-          <LinkButton onClick={onDemo}>{t('login.demo')}</LinkButton>
+          <LinkButton onClick={onDemo}>
+            {busy === 'demo' ? <Loader2 className="mr-1.5 inline h-4 w-4 animate-spin" /> : null}
+            {t('login.demo')}
+          </LinkButton>
         </div>
       ) : null}
-      {isIos() && !isStandalone() ? <p className="mt-1 text-center text-[12.5px] leading-snug text-[#64748B]">{t('auth.iosHint')}</p> : null}
-      <CardTrustRow />
+      {isIos() && !isStandalone() ? <p className="mt-1 text-center text-[12.5px] leading-snug text-[#6b6165]">{t('auth.iosHint')}</p> : null}
     </View>
   );
 
   return (
-    <LoginLayout>
+    <LoginLayout dense={mode !== 'home'}>
       <AnimatePresence mode="wait" initial={false}>
         {mode === 'home' ? (
           home
         ) : mode === 'create' ? (
           <View id="create">
             <BackRow onClick={() => go('home')} />
-            <Heading icon={<KeyRound className="h-5 w-5" />} title={t('auth.createTitle')} sub={t('auth.createSub')} />
+            <Heading title={t('auth.createTitle')} sub={t('auth.createSub')} />
             <form
-              className="space-y-4"
+              className="space-y-[min(16px,1.5dvh)]"
               noValidate
               onSubmit={run('form', async () => {
                 const r = await auth.signUpWithPassword(email, password, remember);
@@ -856,8 +574,8 @@ export function SignInScreen() {
         ) : mode === 'create_code' ? (
           <View id="create_code">
             <BackRow onClick={() => go('create')} label={t('auth.changeEmail')} />
-            <Heading icon={<MailCheck className="h-5 w-5" />} title={t('auth.verifyTitle')} sub={t('auth.verifySub', { email: email.trim() })} />
-            <form className="space-y-4" noValidate onSubmit={run('form', () => auth.verifySignupCode(email, code))}>
+            <Heading title={t('auth.verifyTitle')} sub={t('auth.verifySub', { email: email.trim() })} />
+            <form className="space-y-[min(16px,1.5dvh)]" noValidate onSubmit={run('form', () => auth.verifySignupCode(email, code))}>
               <CodeField value={code} onChange={setCode} />
               <SubmitPill busy={formBusy} disabled={busy !== null || needsNet || code.length !== 6}>
                 {t('auth.verifyBtn')}
@@ -879,9 +597,9 @@ export function SignInScreen() {
         ) : mode === 'forgot' ? (
           <View id="forgot">
             <BackRow onClick={() => go('home')} />
-            <Heading icon={<KeyRound className="h-5 w-5" />} title={t('auth.resetTitle')} sub={t('auth.resetSub')} />
+            <Heading title={t('auth.resetTitle')} sub={t('auth.resetSub')} />
             <form
-              className="space-y-4"
+              className="space-y-[min(16px,1.5dvh)]"
               noValidate
               onSubmit={run('form', async () => {
                 await auth.sendPasswordReset(email);
@@ -897,8 +615,8 @@ export function SignInScreen() {
         ) : (
           <View id="forgot_code">
             <BackRow onClick={() => go('forgot')} label={t('auth.changeEmail')} />
-            <Heading icon={<MailCheck className="h-5 w-5" />} title={t('auth.resetCodeTitle')} sub={t('auth.resetCodeSub', { email: email.trim() })} />
-            <form className="space-y-4" noValidate onSubmit={run('form', () => auth.resetPasswordWithCode(email, code, password, remember))}>
+            <Heading title={t('auth.resetCodeTitle')} sub={t('auth.resetCodeSub', { email: email.trim() })} />
+            <form className="space-y-[min(16px,1.5dvh)]" noValidate onSubmit={run('form', () => auth.resetPasswordWithCode(email, code, password, remember))}>
               <CodeField value={code} onChange={setCode} />
               {newPasswordFields}
               <SubmitPill busy={formBusy} disabled={busy !== null || needsNet || code.length !== 6 || !newPasswordOk}>
@@ -956,7 +674,7 @@ export function SetPasswordScreen({ email }: { email: string }) {
   const [error, setError] = useState<string | null>(null);
   return (
     <LoginLayout>
-      <Heading icon={<KeyRound className="h-5 w-5" />} title={t('auth.setNewTitle')} sub={t('auth.setNewSub', { email })} />
+      <Heading title={t('auth.setNewTitle')} sub={t('auth.setNewSub', { email })} />
       <form
         className="space-y-4"
         onSubmit={async (e) => {
@@ -1000,14 +718,14 @@ export function NotAuthorisedScreen({ email, wiped }: { email: string; wiped?: b
         <img src={ASSET.cap} alt="" aria-hidden className="-mr-1 -mt-2 h-[72px] w-auto object-contain" />
       </div>
       <h2 className="mt-3 text-[clamp(24px,6.6vw,30px)] font-bold leading-tight tracking-[-0.02em]">{t('login.restrictedTitle')}</h2>
-      <p className="mt-2 text-[15px] leading-relaxed text-[#64748B] [overflow-wrap:anywhere]">{t('login.restrictedBody', { email })}</p>
+      <p className="mt-2 text-[15px] leading-relaxed text-[#6b6165] [overflow-wrap:anywhere]">{t('login.restrictedBody', { email })}</p>
       {wiped ? (
-        <p className="mt-4 flex items-start gap-2 rounded-2xl bg-[#111827]/[0.04] px-3.5 py-3 text-[13.5px] text-[#334155]">
+        <p className="mt-4 flex items-start gap-2 rounded-2xl bg-[#1f1a1c]/[0.04] px-3.5 py-3 text-[13.5px] text-[#574d51]">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#B88A35]" />
           {t('login.restrictedWiped')}
         </p>
       ) : null}
-      <Button block size="lg" className="mt-6 bg-[#1e1b4b] hover:bg-[#312e81]" onClick={() => void auth.signOut().catch(() => undefined)}>
+      <Button block size="lg" className="mt-6 bg-[#5a0e1f] hover:bg-[#6b1226]" onClick={() => void auth.signOut().catch(() => undefined)}>
         {t('auth.tryAnother')}
       </Button>
     </LoginLayout>
@@ -1023,28 +741,7 @@ export function ConfigErrorScreen() {
         <Settings2 className="h-5 w-5" />
       </div>
       <h2 className="mt-4 text-[clamp(24px,6.6vw,30px)] font-bold leading-tight tracking-[-0.02em]">{t('login.configTitle')}</h2>
-      <p className="mt-2 text-[15px] leading-relaxed text-[#64748B]">{t('login.configBody')}</p>
+      <p className="mt-2 text-[15px] leading-relaxed text-[#6b6165]">{t('login.configBody')}</p>
     </LoginLayout>
-  );
-}
-
-/** Session restoring / opening the band. */
-export function SplashScreen() {
-  const { t } = useI18n();
-  return (
-    <div className="relative flex min-h-dvh flex-col items-center justify-center gap-5 bg-[radial-gradient(ellipse_at_50%_40%,#2a1f5c_0%,#120e2c_70%)] px-6 text-white">
-      <motion.img
-        src={ASSET.crest}
-        alt=""
-        className="w-[clamp(120px,34vw,168px)] object-contain drop-shadow-[0_10px_40px_rgb(242_205_115/0.35)]"
-        initial={{ opacity: 0, scale: 0.94 }}
-        animate={{ opacity: 1, scale: [1, 1.03, 1] }}
-        transition={{ opacity: { duration: 0.4 }, scale: { duration: 2.4, repeat: Infinity, ease: 'easeInOut' } }}
-      />
-      <p className="flex items-center gap-2 text-[14px] text-white/70" role="status">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {t('login.restoring')}
-      </p>
-    </div>
   );
 }

@@ -4,7 +4,7 @@ type Text = Record<Lang, string>;
 
 export interface HelpTopic {
   id: string;
-  icon: 'start' | 'gig' | 'rollcall' | 'money' | 'calc' | 'guest' | 'finish' | 'pay' | 'history' | 'users';
+  icon: 'start' | 'gig' | 'rollcall' | 'money' | 'calc' | 'guest' | 'finish' | 'pay' | 'history' | 'website' | 'users';
   title: Text;
   /** paragraphs; a line starting with "• " renders as a bullet */
   body: Record<Lang, string[]>;
@@ -20,7 +20,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         'Sign in with the email the band owner added for you. First time? Tap “First time? Set up your password” and type the 6-digit code from your email. Forgot it? Tap “Forgot password?”, type the code and a new password. Keep “Remember me” ticked on your own phone.',
         '• Team tab → “Add musician”: add each player once with name, instrument and register number (Sr. No.).',
         '• Settings → Instruments: add a new instrument with its Marathi and English name. Tap an instrument to hide it.',
-        '• Settings → Band: rounding and when your season starts. बँड 1 and बँड 2 are always included.',
+        '• Settings → Band & pay rules: rounding and when your season starts. बँड 1 and बँड 2 are always included.',
         '• Settings → Approved personnel: add more admins. Everyone who signs in has the same rights.',
         'To sign out: ☰ menu → Sign out (on a computer it is at the bottom of the left menu).',
       ],
@@ -28,7 +28,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         'बँड मालकाने तुमचा जो ईमेल जोडला आहे त्याने साइन इन करा. पहिल्यांदा? “पहिल्यांदा? तुमचा पासवर्ड तयार करा” दाबा आणि ईमेलमधला 6 अंकी कोड टाका. पासवर्ड विसरलात? “पासवर्ड विसरलात?” दाबा, कोड आणि नवीन पासवर्ड टाका. स्वतःच्या फोनवर “मला लक्षात ठेवा” चालू ठेवा.',
         '• टीम → “वादक जोडा”: प्रत्येक वादक एकदाच जोडा — नाव, वाद्य आणि रजिस्टर नंबर (अ.क्र.).',
         '• सेटिंग्ज → वाद्ये: नवीन वाद्य मराठी व इंग्रजी नावासह जोडा. लपवायचे असल्यास वाद्यावर टॅप करा.',
-        '• सेटिंग्ज → बँड: पूर्णांक आणि सीझन कधी सुरू होतो. बँड 1 व बँड 2 नेहमी धरले जातात.',
+        '• सेटिंग्ज → बँड व वाटपाचे नियम: पूर्णांक आणि सीझन कधी सुरू होतो. बँड 1 व बँड 2 नेहमी धरले जातात.',
         '• सेटिंग्ज → मंजूर व्यक्ती: आणखी ॲडमिन जोडा. सगळ्यांना सारखेच अधिकार.',
         'लॉग आउट: ☰ मेनू → साइन आउट (कॉम्प्युटरवर डाव्या मेनूच्या खाली).',
       ],
@@ -115,6 +115,27 @@ export const HELP_TOPICS: HelpTopic[] = [
     },
   },
   {
+    id: 'manual',
+    icon: 'money',
+    title: { en: 'Typing the amounts yourself', mr: 'रकमा स्वतः भरणे' },
+    body: {
+      en: [
+        'On the order, under “How amounts are set”, switch from Calculated to Manual. Every musician, बँड 1, बँड 2 and बँड फंड then has an amount box.',
+        '• Boxes start with the calculated amount. Type over the ones you want to change. Clear a box to get the calculated amount back.',
+        '• Money still left over? The app tells you how much, and one button puts it in the बँड फंड. You can also finalize with the difference after confirming two messages.',
+        '• The amounts can never be more than income minus deductions. Lower them, or correct the money box.',
+        '• Paying only part? In Settle all, type a smaller amount beside the musician. The rest stays due.',
+      ],
+      mr: [
+        'कार्यक्रमात “रकमा कशा ठरवायच्या” मध्ये “हाताने” निवडा. मग प्रत्येक वादक, बँड 1, बँड 2 आणि बँड फंड यांच्यासमोर रकमेचा बॉक्स येतो.',
+        '• बॉक्समध्ये आधी आपोआप निघालेली रक्कम असते. बदलायची असेल तिथे नवीन रक्कम भरा. बॉक्स रिकामा केला की आपोआपची रक्कम परत येते.',
+        '• पैसे उरले? किती उरले ते ॲप सांगते, आणि एका बटणाने ते बँड फंडात जातात. दोन संदेशांना होकार देऊन फरकासह अंतिमही करता येते.',
+        '• एकूण रक्कम उत्पन्न वजा खर्चापेक्षा जास्त होऊ शकत नाही. रकमा कमी करा किंवा पैशांचा हिशोब दुरुस्त करा.',
+        '• थोडेच पैसे देत आहात? “सर्वांना पैसे द्या” मध्ये वादकासमोर कमी रक्कम भरा. उरलेली रक्कम बाकी राहते.',
+      ],
+    },
+  },
+  {
     id: 'guest',
     icon: 'guest',
     title: { en: 'Guests and replacements', mr: 'पाहुणे व बदली वादक' },
@@ -136,12 +157,12 @@ export const HELP_TOPICS: HelpTopic[] = [
     body: {
       en: [
         'When roll call and the money box are done, tap “Review & finalize”. The order locks and every musician’s amount is added to their balance.',
-        'Share sheet: send the A4 register as an image or PDF, or the summary as WhatsApp text. Settings → Sheet chooses which parts print in Marathi or English.',
+        'Share sheet: send the A4 register as an image or PDF, or the summary as WhatsApp text. Settings → Shared sheet chooses which parts print in Marathi or English.',
         'Made a mistake? Tap “Reopen order”, give a reason, fix it and finalize again. The old amounts are reversed automatically — nothing is counted twice.',
       ],
       mr: [
         'हजेरी आणि हिशोब पूर्ण झाल्यावर “तपासा व अंतिम करा” दाबा. कार्यक्रम लॉक होतो आणि प्रत्येक वादकाची रक्कम त्याच्या खात्यात जमा होते.',
-        'पत्रक शेअर: A4 रजिस्टर फोटो किंवा PDF म्हणून, किंवा हिशोब WhatsApp मेसेजने पाठवा. सेटिंग्ज → पत्रक मध्ये कोणता भाग मराठीत/इंग्रजीत छापायचा ते ठरवा.',
+        'पत्रक शेअर: A4 रजिस्टर फोटो किंवा PDF म्हणून, किंवा हिशोब WhatsApp मेसेजने पाठवा. सेटिंग्ज → शेअर होणारे पत्रक मध्ये कोणता भाग मराठीत/इंग्रजीत छापायचा ते ठरवा.',
         'चूक झाली? “पुन्हा उघडा” दाबा, कारण लिहा, दुरुस्त करा आणि पुन्हा अंतिम करा. जुनी रक्कम आपोआप उलट होते — काहीही दोनदा धरले जात नाही.',
       ],
     },
@@ -172,13 +193,34 @@ export const HELP_TOPICS: HelpTopic[] = [
     body: {
       en: [
         'Attendance tab: every order’s roll call by date, or each musician’s record. Choose Day, Month, Season, Dates (a custom range) or All. Tap the date in the middle to jump to any date.',
-        'A season is 12 months starting on the 1st of the month set in Settings → Band (November by default). Example: season 2026–27 = 1 Nov 2026 to 31 Oct 2027.',
+        'A season is 12 months starting on the 1st of the month set in Settings → Band & pay rules (November by default). Example: season 2026–27 = 1 Nov 2026 to 31 Oct 2027.',
         'Stats tab: total earned, expenses, band fund, paid and still payable for any period.',
       ],
       mr: [
         'हजेरी टॅब: प्रत्येक कार्यक्रमाची हजेरी तारखेनुसार, किंवा प्रत्येक वादकाचा रेकॉर्ड. दिवस, महिना, सीझन, तारखा (हवा तो कालावधी) किंवा सर्व निवडा. मधल्या तारखेवर टॅप करून कोणत्याही तारखेवर जा.',
-        'सीझन म्हणजे सेटिंग्ज → बँड मध्ये निवडलेल्या महिन्याच्या 1 तारखेपासून 12 महिने (मूळ: नोव्हेंबर). उदा. सीझन 2026–27 = 1 नोव्हें 2026 ते 31 ऑक्टो 2027.',
+        'सीझन म्हणजे सेटिंग्ज → बँड व वाटपाचे नियम मध्ये निवडलेल्या महिन्याच्या 1 तारखेपासून 12 महिने (मूळ: नोव्हेंबर). उदा. सीझन 2026–27 = 1 नोव्हें 2026 ते 31 ऑक्टो 2027.',
         'आकडेवारी टॅब: कोणत्याही कालावधीचे एकूण उत्पन्न, खर्च, बँड फंड, दिलेले आणि अजून देणे.',
+      ],
+    },
+  },
+  {
+    id: 'website',
+    icon: 'website',
+    title: { en: 'Band website and QR code', mr: 'बँडची वेबसाइट व QR कोड' },
+    body: {
+      en: [
+        'The band has its own public page. Customers scan the QR code with their phone camera and see it in the browser. They need no app and no sign-in.',
+        '• Open Website & QR (☰ menu on a phone, left menu on a computer). Type the booking phone number and a few lines about the band, then Save.',
+        '• Tap Preview to see the page, then switch “Website is on”.',
+        '• “Share” sends the QR picture on WhatsApp. “Save image” keeps it on your phone, ready to print on cards, banners and the band’s vehicle.',
+        'You can change the words any time; the printed code stays the same. Orders, money, attendance and musicians’ phone numbers are never on the page.',
+      ],
+      mr: [
+        'बँडचे स्वतःचे पान सर्वांसाठी आहे. ग्राहक फोनच्या कॅमेऱ्याने QR कोड स्कॅन करतात आणि ब्राउझरमध्ये पान पाहतात. ॲप किंवा साइन-इन लागत नाही.',
+        '• वेबसाइट व QR उघडा (फोनवर ☰ मेनू, कॉम्प्युटरवर डावा मेनू). बुकिंगचा फोन नंबर आणि बँडबद्दल थोडी माहिती लिहा, मग सेव्ह करा.',
+        '• “नमुना पाहा” दाबून पान पाहा, मग “वेबसाइट सुरू” चालू करा.',
+        '• “शेअर करा” दाबल्यावर QR चित्र WhatsApp वर पाठवता येते. “चित्र सेव्ह करा” दाबल्यावर ते फोनवर राहते; कार्ड, बॅनर व गाडीवर छापता येते.',
+        'माहिती कधीही बदलता येते; छापलेला कोड तोच राहतो. कार्यक्रम, पैसे, हजेरी आणि वादकांचे फोन नंबर पानावर कधीच दिसत नाहीत.',
       ],
     },
   },

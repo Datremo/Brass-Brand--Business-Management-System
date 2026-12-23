@@ -84,13 +84,13 @@ export function Sheet({
   return (
     <Drawer.Root open={open} onOpenChange={(o) => !o && onClose()} repositionInputs direction={desktop ? 'right' : 'bottom'}>
       <Drawer.Portal>
-        <Drawer.Overlay className="fixed inset-0 z-40 bg-[rgb(17_27_58/0.28)] backdrop-blur-[2px]" />
+        <Drawer.Overlay className="fixed inset-0 z-40 bg-[rgb(40_8_16/0.28)] " />
         <Drawer.Content
           aria-describedby={undefined}
           className={cn(
             'fixed z-50 flex flex-col outline-none',
             desktop
-              ? 'inset-y-3 right-3 w-[480px] max-w-[calc(100vw-24px)] rounded-[26px] border border-white/70 bg-[rgb(250_251_253/0.94)] shadow-[0_24px_80px_rgb(17_27_58/0.25)] backdrop-blur-2xl'
+              ? 'inset-y-3 right-3 w-[480px] max-w-[calc(100vw-24px)] rounded-[26px] border border-white/70 bg-card shadow-[0_24px_80px_rgb(40_8_16/0.25)] backdrop-blur-2xl'
               : cn('inset-x-0 bottom-0 mx-auto max-w-[640px] rounded-t-[26px] bg-card shadow-[var(--shadow-sheet)]', full ? 'h-[94dvh]' : 'max-h-[92dvh]'),
             className,
           )}
@@ -104,7 +104,7 @@ export function Sheet({
           )}
           <div className={cn('flex shrink-0 items-start gap-3 px-5 pb-3 pt-1', desktop && 'px-6 pt-2')}>
             <div className="min-w-0 flex-1">
-              <Drawer.Title className="break-words text-[19px] font-semibold leading-snug tracking-[-0.01em] text-ink">{title}</Drawer.Title>
+              <Drawer.Title className="break-words font-display text-[23px] font-bold leading-[1.25] text-ink">{title}</Drawer.Title>
               {description ? <Drawer.Description className="mt-0.5 break-words text-sm text-muted">{description}</Drawer.Description> : null}
             </div>
             <button

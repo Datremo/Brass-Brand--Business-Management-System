@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { useLocation } from 'react-router';
-import { AlertTriangle, Check, ChevronRight, Download, KeyRound, LogOut, Plus, RefreshCw, ShieldCheck, ShieldAlert, UserMinus, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { AlertTriangle, Check, ChevronRight, Download, Drum, FileText, History, KeyRound, LogOut, Music2, PartyPopper, Plus, QrCode, RefreshCw, ShieldCheck, ShieldAlert, Smartphone, UserMinus, Users, X, type LucideIcon } from 'lucide-react';
 import { MIN_PASSWORD, useAuth } from '@/auth/AuthProvider';
+import { AppHeader } from '@/components/AppHeader';
 import { BrandBar, PageHero } from '@/components/PageTop';
 import { InstallCard, useInstall } from '@/components/InstallPrompt';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,7 @@ import { errorKey } from '@/lib/errors';
 import { saveOrShareFile } from '@/lib/download';
 import { toneFor } from '@/lib/instrument-colors';
 import { cn } from '@/lib/utils';
+import { useIsDesktop } from '@/lib/use-media';
 import { MemberEditSheet } from './MemberEditSheet';
 import { presetOf, REGISTER_LABELS, resolvePrefs, SHEET_PARTS, SHEET_PRESETS, type RegisterPrefs, type SheetLang } from '@/features/export/register-labels';
 
@@ -41,78 +43,171 @@ function useRun() {
   return { busy, run };
 }
 
+type SectionId = 'account' | 'band' | 'users' | 'roster' | 'instruments' | 'ceremonies' | 'sheet' | 'sync' | 'app' | 'backup' | 'audit';
+
+/**
+ * Settings as a short list with today's value beside each name; one topic opens at a time
+ * (`?s=users`, so Back returns to the list). Phones: list, then topic. Computers: both, side by side.
+ */
 export function SettingsScreen() {
   const { t, lang, setLang } = useI18n();
   const auth = useAuth();
-  const location = useLocation();
+  const navigate = useNavigate();
+  const desktop = useIsDesktop();
+  const [params] = useSearchParams();
   const band = useBand();
+  const status = useSyncStatus();
+  const operators = useOperators();
+  const members = useMembers({ includeGuests: false });
+  const instruments = useInstruments();
+  const ceremonies = useCeremonies();
   const s = auth.state;
   const isOwner = s.status === 'ready'; // one role: every signed-in account is an admin
   const isDemo = s.status === 'ready' && s.isDemo;
+  const preset = band ? presetOf(resolvePrefs(band.register_prefs)) : null;
+
+  type Row = { id: SectionId; Icon: LucideIcon; label: string; value?: string; warn?: boolean; body: ReactNode };
+  const groups: { title: string; rows: Row[] }[] = [
+    {
+      title: t('set.band'),
+      rows: [
+        ...(band
+          ? [
+              { id: 'band' as const, Icon: Music2, label: t('set.bandPay'), value: t(band.rounding_unit_paise === 100 ? 'ob.round1' : 'ob.round10'), body: <BandSection band={band} isOwner={isOwner} /> },
+              { id: 'sheet' as const, Icon: FileText, label: t('set.sheet'), value: preset ? t(`set.preset.${preset}`) : undefined, body: <SheetSection band={band} /> },
+            ]
+          : []),
+        { id: 'users', Icon: ShieldCheck, label: t('set.users'), value: operators ? t('set.adminCount', { n: operators.filter((o) => !o.revoked_at).length }) : undefined, body: <UsersSection /> },
+        { id: 'roster', Icon: Users, label: t('set.roster'), value: members ? t('set.rosterCount', { n: members.length }) : undefined, body: <RosterSection isOwner={isOwner} /> },
+        { id: 'instruments', Icon: Drum, label: t('set.instruments'), value: instruments ? String(instruments.length) : undefined, body: <InstrumentsSection isOwner={isOwner} /> },
+        { id: 'ceremonies', Icon: PartyPopper, label: t('set.ceremonies'), value: ceremonies ? String(ceremonies.length) : undefined, body: <CeremoniesSection isOwner={isOwner} /> },
+      ],
+    },
+    {
+      title: t('set.app'),
+      rows: [
+        ...(!isDemo
+          ? [
+              {
+                id: 'sync' as const,
+                Icon: RefreshCw,
+                label: t('set.sync'),
+                value: status?.state === 'offline' ? t('sync.offline') : status?.state === 'error' ? t('sync.error') : status?.pending ? t('sync.syncing') : t('sync.synced'),
+                warn: status?.state === 'offline' || status?.state === 'error' || !!status?.attention.length,
+                body: <SyncSection />,
+              },
+            ]
+          : []),
+        { id: 'backup', Icon: Download, label: t('set.backup'), body: <BackupSection /> },
+        { id: 'app', Icon: Smartphone, label: t('set.install'), value: __APP_VERSION__, body: <AppSection /> },
+        { id: 'audit', Icon: History, label: t('set.audit'), body: <AuditSection /> },
+      ],
+    },
+  ];
+  const account: Row = { id: 'account', Icon: KeyRound, label: t('set.account'), body: <AccountSection /> };
+  const all = [account, ...groups.flatMap((g) => g.rows)];
+  const wanted = all.find((r) => r.id === params.get('s'));
+  const current = wanted ?? (desktop ? account : undefined);
+  const go = (id: SectionId) => navigate(`/settings?s=${id}`, { replace: desktop });
 
   useEffect(() => {
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
-  }, [location.hash]);
+    window.scrollTo(0, 0);
+  }, [current?.id]);
+
+  const sheets = (
+    <>
+      <MemberEditSheet />
+      <ChangePasswordSheet />
+    </>
+  );
+
+  if (!desktop && current) {
+    return (
+      <>
+        <AppHeader title={current.label} back="/settings" />
+        <main className="px-safe pb-8 pt-3">{current.body}</main>
+        {sheets}
+      </>
+    );
+  }
 
   return (
     <>
       <BrandBar />
       <PageHero title={t('set.title')} />
-      {/* Phones: one column. Desktop: two balanced columns of sections. */}
-      <main className="px-safe pb-8 lg:columns-2 lg:gap-8 lg:px-8 2xl:columns-3 [&>section]:break-inside-avoid">
-        <section>
-          <AccountSection />
-        </section>
-        <section>
-          <SectionTitle>{t('set.language')}</SectionTitle>
-          <Segmented
-            value={lang}
-            onChange={setLang}
-            options={[
-              { value: 'mr', label: 'मराठी' },
-              { value: 'en', label: 'English' },
-            ]}
-          />
-        </section>
-        {band ? (
-          <section>
-            <BandSection band={band} isOwner={isOwner} />
+      {/* Phones: one list. Tablets: the two lists side by side. Computers: a list sized to the window, topic beside it. */}
+      <main className="px-safe pb-8 lg:grid lg:grid-cols-[330px_minmax(0,1fr)] lg:items-start lg:gap-8 lg:px-8 lg:pt-1">
+        <div className="lg:sticky lg:top-4">
+          <div className="mt-1.5 grid gap-x-4 gap-y-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center lg:block">
+            {s.status === 'ready' ? (
+              <Card className={cn('overflow-hidden', desktop && current?.id === 'account' && 'border-primary/40 bg-primary-soft')}>
+                <button type="button" onClick={() => go('account')} aria-current={desktop && current?.id === 'account' ? 'true' : undefined} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-fill lg:py-[clamp(4px,1vh,10px)]">
+                  <span className="brass-button flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[15px] font-bold uppercase">{s.email.slice(0, 1)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14.5px] font-semibold leading-snug [overflow-wrap:anywhere]">{s.email}</span>
+                    <span className="block text-[12.5px] leading-snug text-muted">{t('set.account')}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
+                </button>
+              </Card>
+            ) : null}
+            <div className="flex items-center justify-between gap-3 px-1 lg:hidden">
+              <span className="text-[14.5px] font-medium sm:hidden">{t('set.language')}</span>
+              <Segmented
+                size="sm"
+                className="w-[186px]"
+                ariaLabel={t('set.language')}
+                value={lang}
+                onChange={setLang}
+                options={[
+                  { value: 'mr', label: 'मराठी' },
+                  { value: 'en', label: 'English' },
+                ]}
+              />
+            </div>
+          </div>
+          <div className="grid items-start gap-x-4 sm:grid-cols-2 lg:block">
+            {groups.map((g) => (
+              <section key={g.title}>
+                <SectionTitle className="pb-1.5 pt-4 lg:pb-[clamp(1px,0.5vh,5px)] lg:pt-[clamp(5px,1.4vh,14px)]">{g.title}</SectionTitle>
+                <Card className="divide-y divide-hairline overflow-hidden">
+                  {g === groups[0] ? (
+                    <button type="button" onClick={() => navigate('/website')} className="flex min-h-12 w-full items-center gap-3 px-3.5 py-1.5 text-left hover:bg-fill active:bg-fill lg:hidden">
+                      <QrCode className="h-[18px] w-[18px] shrink-0 text-primary" strokeWidth={1.9} />
+                      <span className="min-w-0 flex-1 text-[15px] font-medium leading-snug">{t('nav.website')}</span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
+                    </button>
+                  ) : null}
+                  {g.rows.map((r) => {
+                    const on = desktop && current?.id === r.id;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => go(r.id)}
+                        aria-current={on ? 'true' : undefined}
+                        className={cn('flex min-h-12 w-full items-center gap-3 px-3.5 py-1.5 text-left lg:h-[clamp(30px,5vh,42px)] lg:min-h-0 lg:py-0', on ? 'bg-primary-soft' : 'hover:bg-fill active:bg-fill')}
+                      >
+                        <r.Icon className="h-[18px] w-[18px] shrink-0 text-primary" strokeWidth={1.9} />
+                        <span className={cn('min-w-0 flex-1 text-[15px] leading-snug lg:truncate lg:text-[14.5px]', on ? 'font-semibold text-primary-ink' : 'font-medium')}>{r.label}</span>
+                        {r.value ? <span className={cn('num max-w-[44%] shrink-0 truncate text-[13px]', r.warn ? 'font-semibold text-owes-fg' : 'text-muted')}>{r.value}</span> : null}
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted lg:hidden" />
+                      </button>
+                    );
+                  })}
+                </Card>
+              </section>
+            ))}
+          </div>
+        </div>
+        {desktop && current ? (
+          <section key={current.id} className="swap mt-1.5 max-w-[680px]">
+            <h2 className="font-display pb-2.5 text-[26px] font-bold leading-[1.25]">{current.label}</h2>
+            {current.body}
           </section>
         ) : null}
-        {band ? (
-          <section>
-            <SheetSection band={band} />
-          </section>
-        ) : null}
-        <section>
-          <UsersSection />
-        </section>
-        <section>
-          <RosterSection isOwner={isOwner} />
-        </section>
-        <section>
-          <InstrumentsSection isOwner={isOwner} />
-        </section>
-        <section>
-          <CeremoniesSection isOwner={isOwner} />
-        </section>
-        {!isDemo ? (
-          <section>
-            <SyncSection />
-          </section>
-        ) : null}
-        <section>
-          <AppSection />
-        </section>
-        <section>
-          <BackupSection />
-        </section>
-        <section>
-          <AuditSection />
-        </section>
       </main>
-      <MemberEditSheet />
-      <ChangePasswordSheet />
+      {sheets}
     </>
   );
 }
@@ -126,7 +221,6 @@ function AccountSection() {
   if (s.status !== 'ready') return null;
   return (
     <>
-      <SectionTitle>{t('set.account')}</SectionTitle>
       <Card className="p-4">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brass-soft text-[16px] font-bold uppercase text-brass-ink">{s.email.slice(0, 1)}</span>
@@ -137,7 +231,7 @@ function AccountSection() {
           <span className="shrink-0 rounded-full bg-primary-soft px-2.5 py-1 text-[12px] font-semibold text-primary-ink">{t('common.admin')}</span>
         </div>
         {s.isDemo ? <p className="mt-3 rounded-xl bg-brass-soft/60 px-3 py-2 text-[13px] text-brass-ink">{t('common.demo')}</p> : null}
-        <div className="mt-4 grid grid-cols-2 gap-2">
+        <div className="mt-4 grid gap-2 min-[430px]:grid-cols-2">
           <Button variant="secondary" onClick={() => pw.open()}>
             <KeyRound className="h-4 w-4" />
             {t('set.changePassword')}
@@ -220,7 +314,6 @@ function SheetSection({ band }: { band: Band }) {
   };
   return (
     <>
-      <SectionTitle>{t('set.sheet')}</SectionTitle>
       <Card className="p-4">
         <p className="text-[13.5px] text-muted-strong">{t('set.sheetHint')}</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -295,9 +388,6 @@ function UsersSection() {
   const active = (operators ?? []).filter((o) => !o.revoked_at);
   return (
     <>
-      <SectionTitle>
-        {t('set.users')} <span className="num font-normal text-muted">· {active.length}</span>
-      </SectionTitle>
       <Card className="overflow-hidden">
         <ul className="divide-y divide-hairline">
           {active.map((o) => (
@@ -377,7 +467,6 @@ function BandSection({ band, isOwner }: { band: Band; isOwner: boolean }) {
 
   return (
     <>
-      <SectionTitle>{t('set.band')}</SectionTitle>
       <Card className="space-y-4 p-4">
         {disabled ? <p className="rounded-[12px] bg-fill px-3 py-2 text-[13px] text-muted-strong">{t('common.ownerOnly')}</p> : null}
         <Field label={t('ob.nameMr')}>
@@ -391,7 +480,7 @@ function BandSection({ band, isOwner }: { band: Band; isOwner: boolean }) {
           <p className="mt-0.5 text-[13px] leading-snug text-muted-strong">{t('set.bandSharesHint')}</p>
         </div>
         <div className="space-y-2">
-          <p className="text-sm font-medium">{t('set.pay')} · {t('ob.rounding')}</p>
+          <p className="text-sm font-medium">{t('ob.rounding')}</p>
           <div className={cn(disabled && 'pointer-events-none opacity-50')}>
             <Segmented
               value={String(band.rounding_unit_paise) as '1000' | '100'}
@@ -433,18 +522,6 @@ function RosterSection({ isOwner }: { isOwner: boolean }) {
   const edit = useSheet<{ memberId?: string }>('member-edit');
   return (
     <>
-      <SectionTitle
-        action={
-          isOwner ? (
-            <button type="button" onClick={() => edit.open({})} className="flex h-10 items-center gap-1 rounded-full px-3 text-[14px] font-semibold text-primary active:bg-primary-soft">
-              <Plus className="h-4 w-4" />
-              {t('set.addMember')}
-            </button>
-          ) : undefined
-        }
-      >
-        {t('set.roster')} · <span className="num">{t('set.rosterCount', { n: members?.filter((m) => !m.archived_at).length ?? 0 })}</span>
-      </SectionTitle>
       <Card className="overflow-hidden">
         <ul className="divide-y divide-hairline">
           {members?.map((m) => {
@@ -461,6 +538,14 @@ function RosterSection({ isOwner }: { isOwner: boolean }) {
             );
           })}
         </ul>
+        {isOwner ? (
+          <div className="border-t border-hairline p-2.5">
+            <Button block variant="soft" onClick={() => edit.open({})}>
+              <Plus className="h-4 w-4" />
+              {t('set.addMember')}
+            </Button>
+          </div>
+        ) : null}
         <div className="border-t border-hairline px-3.5">
           <Switch checked={archived} onChange={setArchived} label={t('set.showArchived')} />
         </div>
@@ -478,7 +563,6 @@ function InstrumentsSection({ isOwner }: { isOwner: boolean }) {
   const canAdd = !!(nameMr.trim() || nameEn.trim());
   return (
     <>
-      <SectionTitle>{t('set.instruments')}</SectionTitle>
       <Card className="p-3.5">
         <p className="mb-2.5 text-[13px] text-muted">{t('set.instrumentsHint')}</p>
         <div className="flex flex-wrap gap-2">
@@ -528,7 +612,6 @@ function CeremoniesSection({ isOwner }: { isOwner: boolean }) {
   }, [isOwner, ceremonies]);
   return (
     <>
-      <SectionTitle>{t('set.ceremonies')}</SectionTitle>
       <Card className="p-3.5">
         <div className="flex flex-wrap gap-2">
           {ceremonies?.map((c) => (
@@ -566,11 +649,6 @@ function SyncSection() {
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <SectionTitle>
-        <span id="sync" className="scroll-mt-24">
-          {t('set.sync')}
-        </span>
-      </SectionTitle>
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -632,7 +710,6 @@ function AppSection() {
   const install = useInstall();
   return (
     <>
-      <SectionTitle>{t('set.app')}</SectionTitle>
       <Card className="space-y-3 p-4">
         {install.standalone ? (
           <p className="flex items-center gap-2 text-[15px] text-present-fg">
@@ -654,7 +731,6 @@ function BackupSection() {
   const [busy, setBusy] = useState(false);
   return (
     <>
-      <SectionTitle>{t('set.backup')}</SectionTitle>
       <Card className="space-y-3 p-4">
         <p className="text-[14px] text-muted-strong">{t('set.backupBody')}</p>
         <Button
@@ -686,7 +762,6 @@ function AuditSection() {
   const logs = useAuditLogs(20);
   return (
     <>
-      <SectionTitle>{t('set.audit')}</SectionTitle>
       <Card className="overflow-hidden">
         {!logs?.length ? (
           <p className="px-4 py-6 text-center text-[14px] text-muted">{t('set.auditEmpty')}</p>

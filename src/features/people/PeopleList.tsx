@@ -110,13 +110,13 @@ export function PeopleList() {
         ) : (
           <>
             <div className="mt-3 grid grid-cols-2 gap-3 lg:max-w-[560px]">
-              <Card className="p-3.5">
+              <Card className="px-3.5 py-2.5 lg:p-4">
                 <p className="text-[12.5px] font-medium text-muted">{t('ppl.crewOwed')}</p>
-                <p className="num mt-0.5 text-[20px] font-bold text-owed-fg">{formatRupees(totals.owed)}</p>
+                <p className="font-display text-[22px] font-bold leading-[1.2] lg:text-[28px] text-owed-fg">{formatRupees(totals.owed)}</p>
               </Card>
-              <Card className="p-3.5">
+              <Card className="px-3.5 py-2.5 lg:p-4">
                 <p className="text-[12.5px] font-medium text-muted">{t('ppl.crewOwes')}</p>
-                <p className="num mt-0.5 text-[20px] font-bold text-owes-fg">{formatRupees(totals.owes)}</p>
+                <p className="font-display text-[22px] font-bold leading-[1.2] lg:text-[28px] text-owes-fg">{formatRupees(totals.owes)}</p>
               </Card>
             </div>
 
@@ -148,10 +148,10 @@ export function PeopleList() {
                 {list!.map((m) => {
                   const i = instruments?.find((x) => x.id === m.instrument_id);
                   return (
-                    <button key={m.id} type="button" onClick={() => navigate(`/team/${m.id}`)} className="flex min-h-[64px] w-full items-center gap-3 bg-card px-3.5 py-2 text-left transition-colors hover:bg-fill/60 active:bg-fill">
+                    <button key={m.id} type="button" onClick={() => navigate(`/team/${m.id}`)} className="flex min-h-[54px] w-full items-center gap-3 bg-card px-3.5 py-1.5 lg:min-h-[64px] lg:py-2 text-left transition-colors hover:bg-fill/60 active:bg-fill">
                       <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', toneFor(m.member_type === 'guest' ? 'guest' : i?.color).dot)} />
                       <span className="min-w-0 flex-1">
-                        <span className="deva block break-words text-[16px] font-medium leading-snug">
+                        <span className="deva block break-words text-[15px] lg:text-[16px] font-medium leading-snug">
                           {pick(m.display_name_mr, m.display_name_en)}
                           {m.nickname ? <span className="text-muted"> ({m.nickname})</span> : null}
                         </span>

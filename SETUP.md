@@ -21,9 +21,13 @@ Sign-in is **email + password**. A new account and a password reset are each con
 ## 2. Create the database and seed yourself as admin (2 min)
 
 1. **SQL Editor → New query** → paste the whole of **`supabase/run_all_migrations.sql`** → **Run**.
-   It contains every file in `supabase/migrations/` in order (currently 1–9). Running it again is safe. It stops with `RLS_MISSING` or `POLICY_TOO_OPEN` if any table were ever left unprotected.
+   It contains every file in `supabase/migrations/` in order (currently 1–14). Running it again is safe. It stops with `RLS_MISSING` or `POLICY_TOO_OPEN` if any table were ever left unprotected.
 2. **SQL Editor → New query** → paste the whole of **`supabase/seed_owner.sql`** → **Run**.
    It creates the band (only if none exists) and makes **ganjishubhams@gmail.com** the first admin, stored lowercase. Running it again changes nothing. The result grid lists the active admins: you should see that one email.
+
+3. To add more admins at once: **SQL Editor → New query** → paste **`supabase/add_users.sql`**, replace the example emails at the ✏️ mark, **Run**. Each person then opens the app and taps *First time? Set up your password*. (Later, use *Settings → Approved personnel* in the app.)
+
+Updating an app that is already live: run step 1 again **before** deploying the new version.
 
 (Supabase CLI instead: `npx supabase link --project-ref <ref>` then `npx supabase db push`, then run the seed in the SQL Editor.)
 
@@ -155,6 +159,7 @@ npm run dev                     # http://localhost:5173
    - Build command: `npm run build`
    - Output directory: `dist`
 3. Under **Environment Variables**, add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+   With your own domain, also add `VITE_SITE_URL` (for example `https://koliraja.in`): the QR code and link previews use it. Without it they use the project's production address on Vercel.
 4. Deploy, then put the production URL into Supabase's **Site URL** (step 4c).
 
 `vercel.json` already handles the following:
@@ -162,6 +167,12 @@ npm run dev                     # http://localhost:5173
 - SPA routing;
 - a no-cache header for `sw.js`, so updates arrive;
 - immutable caching for hashed assets.
+
+### The band's public website and QR code
+
+Customers scan a QR code and see `your-address/band`: no app, no sign-in. In the app open **Website & QR**, save a phone number and a few lines about the band, check **Preview**, then switch the website on. Print the code only after the final web address is in place: the code contains that address.
+
+Visitors can call one database function, `public_band_page()`. It returns the promo text, programs, instruments and (if switched on) musicians' names, and nothing at all while the website is off. A second one, `log_band_lead()`, counts a lead when a visitor opens WhatsApp or the phone (no name or number is stored); *Stats* shows the totals.
 
 ## 7. Keep the free project awake (1 min)
 

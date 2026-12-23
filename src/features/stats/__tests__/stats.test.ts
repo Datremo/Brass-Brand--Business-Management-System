@@ -61,11 +61,22 @@ describe('computeStats', () => {
     expect(s.monthly.map((m) => m.month)).toEqual(['2026-11', '2026-12']);
   });
 
-  it('gig period shows that gig and its crew share as paid', () => {
-    const s = computeStats({ gigs, financials, latestSettlement: latest, ledger, period: null, gigId: 'g2' });
+  it('one order shows only the payouts made for that order', () => {
+    const tied = { ...led('a', 'payout', -25_000, '2026-12-07'), gig_id: 'g2' };
+    const s = computeStats({ gigs, financials, latestSettlement: latest, ledger: [...ledger, tied], period: null, gigId: 'g2' });
     expect(s.gigCount).toBe(1);
     expect(s.grossPaise).toBe(2_500_000);
-    expect(s.paidPaise).toBe(2_300_000);
+    expect(s.paidPaise).toBe(25_000);
+  });
+
+  it('fills quiet months, and counts an order once for each of its programs', () => {
+    const base = gigs.find((g) => g.id === 'g2')!;
+    const late = { ...base, id: 'late', gig_date: '2027-02-10', ceremony_type_ids: ['haldi', 'varat', 'haldi'] };
+    const first = { ...base, gig_date: '2026-11-10', ceremony_type_ids: ['haldi'] };
+    const s = computeStats({ gigs: [first, late], financials, latestSettlement: latest, ledger, period: null });
+    expect(s.monthly.map((m) => m.month)).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);
+    expect(s.monthly[1]).toMatchObject({ inPaise: 0, orders: 0 });
+    expect(s.programs).toEqual([{ id: 'haldi', orders: 2 }, { id: 'varat', orders: 1 }]);
   });
 
   it('all time includes last season', () => {

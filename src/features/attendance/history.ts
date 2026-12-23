@@ -38,7 +38,10 @@ export function buildHistory(args: {
   gigs: Gig[];
   seats: Assignment[];
   members: Map<string, Member>;
+  /** name in the app's language; defaults to the name saved on the order */
+  nameOf?: (s: Assignment) => string;
 }): HistoryGig[] {
+  const nameOf = args.nameOf ?? ((s: Assignment) => s.name_snapshot);
   const seatsByGig = group(args.seats.filter((s) => !s.removed_at), (s) => s.gig_id);
   return args.gigs
     .filter((g) => !g.deleted_at && g.status !== 'cancelled')
@@ -53,11 +56,11 @@ export function buildHistory(args: {
         return {
           seatId: s.id,
           memberId: s.member_id,
-          name: s.name_snapshot,
+          name: nameOf(s),
           instrumentId: s.instrument_id,
           sr: s.sr_no,
           guest: m?.member_type === 'guest',
-          replaces: original ? original.name_snapshot : null,
+          replaces: original ? nameOf(original) : null,
           share,
           complete,
         };

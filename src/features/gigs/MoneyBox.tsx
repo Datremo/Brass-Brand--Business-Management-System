@@ -18,6 +18,7 @@ import { formatRupees } from '@/lib/money';
 import { computePayroll, formatPercent, type MoneyBox, type PayrollIssue, type PayrollResult } from '@/lib/payroll';
 import { cn } from '@/lib/utils';
 import { useSeatNames } from './GigSheets';
+import { DifferenceLine, OverridePopup, useFundFix, useOverride } from './ManualAmounts';
 
 export function issueText(issue: PayrollIssue, t: (k: StringKey, v?: Record<string, string | number>) => string): string {
   switch (issue.code) {
@@ -25,17 +26,20 @@ export function issueText(issue: PayrollIssue, t: (k: StringKey, v?: Record<stri
       return t('issue.UNMARKED_DIRECT', { n: issue.seatIds.length });
     case 'NEGATIVE_POOL':
       return t('issue.NEGATIVE_POOL', { amt: formatRupees(issue.shortfallPaise) });
+    case 'MISMATCH':
+      return issue.differencePaise > 0 ? t('man.over', { amt: formatRupees(issue.differencePaise) }) : t('man.short', { amt: formatRupees(-issue.differencePaise) });
     default:
       return t('issue.INVALID_INPUT');
   }
 }
 
 /** The band's three lines, as on the paper register: बँड 1 (row 30), बँड 2 (row 31), बँड फंड. */
-export function bandLines(p: PayrollResult, t: (k: StringKey) => string) {
+export function bandLines(p: PayrollResult, t: (k: StringKey, v?: Record<string, string | number>) => string) {
+  const hint = (typed: boolean, auto: number, plain: StringKey) => (typed ? t('man.calc', { amt: formatRupees(auto) }) : t(plain));
   return [
-    { key: 'b1', row: 30, label: t('band.one'), amount: p.band1Paise, hint: t('band.fullShare') },
-    { key: 'b2', row: 31, label: t('band.two'), amount: p.band2Paise, hint: t('band.fullShare') },
-    { key: 'fund', row: null, label: t('band.fund'), amount: p.bandFundPaise, hint: t('band.fundHint') },
+    { key: 'b1', row: 30, label: t('band.one'), amount: p.band1Paise, typed: p.bandTyped.band1, hint: hint(p.bandTyped.band1, p.bandAuto.band1Paise, 'band.fullShare') },
+    { key: 'b2', row: 31, label: t('band.two'), amount: p.band2Paise, typed: p.bandTyped.band2, hint: hint(p.bandTyped.band2, p.bandAuto.band2Paise, 'band.fullShare') },
+    { key: 'fund', row: null, label: t('band.fund'), amount: p.bandFundPaise, typed: p.bandTyped.bandFund, hint: hint(p.bandTyped.bandFund, p.bandAuto.bandFundPaise, 'band.fundHint') },
   ];
 }
 
@@ -82,11 +86,17 @@ export function SettlementBreakdown({ bundle, payroll }: { bundle: GigBundle; pa
         <Row label={t('band.fund')} value={payroll.bandFundPaise} />
         <div className="my-1 h-px bg-hairline-strong" />
         <Row label={t('band.total')} value={payroll.bandTotalPaise} strong />
-        <p className={cn('flex items-center gap-1.5 pt-1.5 text-[13px] font-medium', balanced ? 'text-present-fg' : 'text-danger')}>
-          {balanced ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
-          {t('sum.check')}
-        </p>
-        <p className="text-[12px] text-muted">{bundle.gig.rounding_unit_paise === 1000 ? t('sum.rounding10') : t('sum.rounding1')}</p>
+        {payroll.manual ? (
+          <DifferenceLine payroll={payroll} className="pt-1.5" />
+        ) : (
+          <>
+            <p className={cn('flex items-center gap-1.5 pt-1.5 text-[13px] font-medium', balanced ? 'text-present-fg' : 'text-danger')}>
+              {balanced ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
+              {t('sum.check')}
+            </p>
+            <p className="text-[12px] text-muted">{bundle.gig.rounding_unit_paise === 1000 ? t('sum.rounding10') : t('sum.rounding1')}</p>
+          </>
+        )}
       </dl>
     </div>
   );
@@ -294,7 +304,7 @@ export function MoneyBoxSheet({ bundle }: { bundle: GigBundle }) {
         ) : null}
       </div>
 
-      <div className="glass-dark mt-4 grid grid-cols-3 gap-2 rounded-[18px] p-3.5">
+      <div className="velvet mt-4 grid grid-cols-3 gap-2 rounded-[18px] p-3.5">
         <div>
           <p className="text-[11.5px] text-white/60">{t('money.inflow')}</p>
           <p className="num text-[16px] font-semibold">{formatRupees(inflow)}</p>
@@ -305,13 +315,13 @@ export function MoneyBoxSheet({ bundle }: { bundle: GigBundle }) {
         </div>
         <div className="text-right">
           <p className="text-[11.5px] text-white/60">{t('money.net')}</p>
-          <p className="num text-[18px] font-bold text-[#f3cf86]">{formatRupees(inflow - expenses)}</p>
+          <p className="num text-[18px] font-bold text-[#f0c873]">{formatRupees(inflow - expenses)}</p>
         </div>
       </div>
 
       <div className="mt-4 space-y-3">
         <IncludedCard bundle={bundle} locked={locked} />
-        {preview && inflow > 0 ? <HowCalculated bundle={bundle} payroll={preview} /> : null}
+        {preview && inflow > 0 && !preview.manual ? <HowCalculated bundle={bundle} payroll={preview} /> : null}
       </div>
 
       <div className="mt-5 pb-4">
@@ -335,15 +345,34 @@ export function FinalizeSheet({ bundle, payroll }: { bundle: GigBundle; payroll:
   const { state } = useAuth();
   const isDemo = state.status === 'ready' && state.isDemo;
   const [busy, setBusy] = useState(false);
+  const override = useOverride();
+  const fix = useFundFix(bundle, payroll);
   if (!payroll) return <Sheet open={false} onClose={sheet.close} title="">{null}</Sheet>;
 
   const unmarked = payroll.issues.some((i) => i.code === 'UNMARKED');
   const money = payroll.inflowPaise > 0;
-  const balanced = !payroll.issues.some((i) => i.code === 'NEGATIVE_POOL' || i.code === 'INVALID_INPUT');
+  const balanced = !payroll.issues.some((i) => i.code === 'NEGATIVE_POOL' || i.code === 'INVALID_INPUT' || i.code === 'MISMATCH');
   const net = isDemo || online;
   const ready = payroll.canFinalize && money && net;
+  /** Manual order that leaves money over: allowed after two confirmations. Over the pool: never. */
+  const canOverride = !ready && payroll.overridable && money && net;
+  const left = -payroll.differencePaise;
+  const finalize = async (confirmed: boolean) => {
+    setBusy(true);
+    try {
+      if (confirmed) await override.dismiss();
+      await finalizeGig(bundle.gig.id, confirmed ? { differencePaise: payroll.differencePaise } : undefined);
+      tick(20);
+      toast.show(t('fin.done', { n: payroll.lines.length }), { tone: 'success' });
+      sheet.swapTo('share');
+    } catch (e) {
+      toast.show(t(errorKey(e)), { tone: 'error', ms: 5000 });
+    } finally {
+      setBusy(false);
+    }
+  };
   const checks: { ok: boolean; label: string }[] = [
-    { ok: !unmarked, label: t('fin.marked') },
+    { ok: !unmarked, label: payroll.manual ? t('fin.markedManual') : t('fin.marked') },
     { ok: money, label: t('fin.money') },
     { ok: balanced && money, label: t('fin.balanced') },
     { ok: net, label: isDemo ? t('fin.onlineDemo') : t('fin.online') },
@@ -352,7 +381,7 @@ export function FinalizeSheet({ bundle, payroll }: { bundle: GigBundle; payroll:
   return (
     <Sheet
       open={sheet.isOpen}
-      onClose={sheet.close}
+      onClose={override.step ? override.cancel : sheet.close}
       full
       title={t('fin.title')}
       footer={
@@ -361,20 +390,8 @@ export function FinalizeSheet({ bundle, payroll }: { bundle: GigBundle; payroll:
             block
             size="lg"
             variant="success"
-            disabled={!ready || busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await finalizeGig(bundle.gig.id);
-                tick(20);
-                toast.show(t('fin.done', { n: payroll.lines.length }), { tone: 'success' });
-                sheet.swapTo('share');
-              } catch (e) {
-                toast.show(t(errorKey(e)), { tone: 'error', ms: 5000 });
-              } finally {
-                setBusy(false);
-              }
-            }}
+            disabled={!(ready || canOverride) || busy}
+            onClick={() => (canOverride ? override.start() : void finalize(false))}
           >
             <CheckCircle2 className="h-5 w-5" />
             {t('fin.button')}
@@ -388,6 +405,20 @@ export function FinalizeSheet({ bundle, payroll }: { bundle: GigBundle; payroll:
         </div>
       }
     >
+      {canOverride && override.step === 1 ? (
+        <OverridePopup step={1} title={t('ovr.title1')} fix={fix} onCancel={override.cancel} onConfirm={override.next} confirmLabel={t('ovr.continue')}>
+          <ul className="space-y-1">
+            {payroll.issues.map((iss, i) => (
+              <li key={i} className="num">{issueText(iss, t)}</li>
+            ))}
+          </ul>
+        </OverridePopup>
+      ) : null}
+      {canOverride && override.step === 2 ? (
+        <OverridePopup step={2} title={t('ovr.title2')} onCancel={override.cancel} onConfirm={() => void finalize(true)} confirmLabel={t('ovr.confirm')}>
+          <p className="num">{left > 0 ? t('ovr.body2', { amt: formatRupees(left) }) : t('ovr.body2Unmarked')}</p>
+        </OverridePopup>
+      ) : null}
       <ul className="space-y-1">
         {checks.map((c) => (
           <li key={c.label} className="flex min-h-11 items-center gap-3">
@@ -409,7 +440,7 @@ export function FinalizeSheet({ bundle, payroll }: { bundle: GigBundle; payroll:
       {bundle.gig.revision > 0 ? <p className="mt-3 rounded-[14px] bg-primary-soft px-3.5 py-2.5 text-[14px] text-primary-ink">{t('fin.revision', { n: bundle.gig.revision + 1 })}</p> : null}
       {money ? (
         <div className="mt-5 space-y-3 pb-4">
-          <HowCalculated bundle={bundle} payroll={payroll} />
+          {payroll.manual ? null : <HowCalculated bundle={bundle} payroll={payroll} />}
           <SettlementBreakdown bundle={bundle} payroll={payroll} />
         </div>
       ) : null}

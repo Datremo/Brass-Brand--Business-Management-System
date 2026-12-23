@@ -58,8 +58,8 @@ export function MemberReport({ memberId, history, ps }: { memberId: string; hist
       : periodLabel(ps.kind, ps.anchor, ps.startMonth, i18n);
 
   return (
-    <motion.section key={memberId} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={fluid} className="mt-3 lg:mt-5">
-      <div className="glass-dark relative overflow-hidden rounded-[22px] px-5 pb-5 pt-4 text-white lg:px-7 lg:pb-6 lg:pt-5">
+    <motion.section key={memberId} transition={fluid} className="mt-3 lg:mt-5">
+      <div className="velvet relative overflow-hidden rounded-[22px] px-5 pb-5 pt-4 text-white lg:px-7 lg:pb-6 lg:pt-5">
         <div className="flex items-start gap-3">
           <span className={cn('mt-2 h-3 w-3 shrink-0 rounded-full ring-2 ring-white/30', toneFor(inst?.color ?? (m?.member_type === 'guest' ? 'guest' : null)).dot)} />
           <div className="min-w-0 flex-1">
@@ -89,7 +89,7 @@ export function MemberReport({ memberId, history, ps }: { memberId: string; hist
           </div>
           <div>
             <dt className="min-h-[2.6em] text-[12.5px] leading-tight text-white/65 lg:min-h-0">{t('hist.mr.earned')}</dt>
-            <dd className="num mt-0.5 text-[26px] font-bold leading-none text-[#f3cf86] lg:text-[32px]">{formatRupees(earned)}</dd>
+            <dd className="num mt-0.5 text-[26px] font-bold leading-none text-[#f0c873] lg:text-[32px]">{formatRupees(earned)}</dd>
             <dd className="mt-1 text-[12px] text-white/60">{t('hist.mr.earnedHint')}</dd>
           </div>
         </dl>

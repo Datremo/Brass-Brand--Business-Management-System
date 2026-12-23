@@ -2,11 +2,11 @@
  * Empty-state art: the band's own photographed objects (trumpet, cap, crest) on a soft
  * velvet disc. Images keep their aspect (object-contain) and are decorative only.
  */
-function PhotoArt({ src, size, tilt = 0, scale = 1, tone = 'indigo' }: { src: string; size: number; tilt?: number; scale?: number; tone?: 'indigo' | 'gold' }) {
+function PhotoArt({ src, size, tilt = 0, scale = 1, tone = 'velvet' }: { src: string; size: number; tilt?: number; scale?: number; tone?: 'velvet' | 'gold' }) {
   const bg =
     tone === 'gold'
       ? 'radial-gradient(circle at 50% 38%, #fff7e6 0%, #f6e3bb 62%, #ecd19a 100%)'
-      : 'radial-gradient(circle at 50% 38%, #eef0ff 0%, #dfe2fb 62%, #cdd2f4 100%)';
+      : 'radial-gradient(circle at 50% 38%, #fdf3f5 0%, #f3dde2 62%, #e7c6ce 100%)';
   return (
     <div aria-hidden className="relative flex items-center justify-center rounded-full shadow-[inset_0_-8px_18px_rgb(17_24_39/0.08)]" style={{ width: size, height: size, background: bg }}>
       <img

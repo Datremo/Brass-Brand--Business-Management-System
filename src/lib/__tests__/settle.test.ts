@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LedgerEntry } from '../ledger';
-import { gigPayStatus, planGigSettlement } from '../settle';
+import { gigPayStatus, planAllSettlements, planGigSettlement } from '../settle';
 
 let n = 0;
 const e = (p: Partial<LedgerEntry>): LedgerEntry => ({
@@ -39,6 +39,27 @@ describe('planGigSettlement', () => {
       e({ member_id: 'a', gig_id: 'g', settlement_id: 's2', amount_paise: 89_000 }),
     ];
     expect(planGigSettlement(entries, 'g')).toEqual([{ memberId: 'a', earnedPaise: 89_000, paidForGigPaise: 0, balancePaise: 89_000, duePaise: 89_000 }]);
+  });
+});
+
+describe('planAllSettlements', () => {
+  const credit = (gig: string, day: string, amt: number) => e({ member_id: 'a', gig_id: gig, settlement_id: gig, amount_paise: amt, occurred_on: day });
+  const dues = (entries: LedgerEntry[]) => Object.fromEntries([...planAllSettlements(entries)].map(([g, p]) => [g, p[0]!.duePaise]));
+
+  it('takes an advance off once, from the oldest order, so the orders add up to the balance', () => {
+    const entries = [credit('new', '2026-12-20', 100_000), credit('old', '2026-12-01', 100_000), e({ member_id: 'a', txn_type: 'advance', amount_paise: -50_000 })];
+    expect(dues(entries)).toEqual({ new: 100_000, old: 50_000 }); // 1,500 owed, not 2,000
+  });
+
+  it('a payout not tied to an order also covers the oldest first; owing the band means nothing is due', () => {
+    const base = [credit('g1', '2026-12-01', 100_000), credit('g2', '2026-12-20', 100_000)];
+    expect(dues([...base, e({ member_id: 'a', txn_type: 'payout', amount_paise: -120_000 })])).toEqual({ g1: 0, g2: 80_000 });
+    expect(dues([...base, e({ member_id: 'a', txn_type: 'advance', amount_paise: -900_000 })])).toEqual({ g1: 0, g2: 0 });
+  });
+
+  it('an order overpaid before a reopen is recovered from the other orders', () => {
+    const entries = [credit('g1', '2026-12-01', 80_000), credit('g2', '2026-12-20', 100_000), e({ member_id: 'a', txn_type: 'payout', gig_id: 'g1', amount_paise: -100_000 })];
+    expect(dues(entries)).toEqual({ g1: 0, g2: 80_000 });
   });
 });
 

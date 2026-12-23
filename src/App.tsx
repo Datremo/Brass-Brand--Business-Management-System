@@ -1,22 +1,29 @@
 import { lazy, Suspense } from 'react';
-import { Outlet, Route, Routes, BrowserRouter, Navigate, useLocation, useParams } from 'react-router';
-import { MotionConfig, motion } from 'motion/react';
+import { Outlet, Route, Routes, BrowserRouter, Navigate, useParams } from 'react-router';
+import { MotionConfig } from 'motion/react';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/auth/AuthProvider';
 import { LanguageSync } from '@/auth/LanguageSync';
 import { useNoPullToRefresh } from '@/lib/no-pull-refresh';
-import { ConfigErrorScreen, NotAuthorisedScreen, SetPasswordScreen, SignInScreen, SplashScreen } from '@/auth/SignIn';
+import { SplashScreen } from '@/auth/Splash';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { PageTransition } from '@/components/PageTransition';
 import { Sidebar, TabBar } from '@/components/TabBar';
 import { UpdateBanner } from '@/components/UpdateBanner';
 import { AndroidInstallSheet, IosInstallSheet } from '@/components/InstallPrompt';
 import { ToastProvider } from '@/components/ui/toast';
 import { useBand, useSyncStatus } from '@/data/hooks';
 import { I18nProvider, useI18n } from '@/i18n';
-import { Onboarding } from '@/features/onboarding/Onboarding';
 import { GigsList } from '@/features/gigs/GigsList';
 
-// Secondary screens load on demand (all chunks are still precached for offline use).
+// Everything except the home screen loads on demand (all chunks are still precached for offline use).
+// Sign-in and first-time setup are seen once per device, so a signed-in phone never waits for them.
+const signIn = () => import('@/auth/SignIn');
+const SignInScreen = lazy(() => signIn().then((m) => ({ default: m.SignInScreen })));
+const SetPasswordScreen = lazy(() => signIn().then((m) => ({ default: m.SetPasswordScreen })));
+const NotAuthorisedScreen = lazy(() => signIn().then((m) => ({ default: m.NotAuthorisedScreen })));
+const ConfigErrorScreen = lazy(() => signIn().then((m) => ({ default: m.ConfigErrorScreen })));
+const Onboarding = lazy(() => import('@/features/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })));
 const GigWorkspace = lazy(() => import('@/features/gigs/GigWorkspace').then((m) => ({ default: m.GigWorkspace })));
 const AttendanceHistory = lazy(() => import('@/features/attendance/AttendanceHistory').then((m) => ({ default: m.AttendanceHistory })));
 const PeopleList = lazy(() => import('@/features/people/PeopleList').then((m) => ({ default: m.PeopleList })));
@@ -24,22 +31,16 @@ const MemberLedger = lazy(() => import('@/features/people/MemberLedger').then((m
 const StatsScreen = lazy(() => import('@/features/stats/StatsScreen').then((m) => ({ default: m.StatsScreen })));
 const PaymentsScreen = lazy(() => import('@/features/payments/PaymentsScreen').then((m) => ({ default: m.PaymentsScreen })));
 const HelpScreen = lazy(() => import('@/features/help/HelpScreen').then((m) => ({ default: m.HelpScreen })));
+const WebsiteScreen = lazy(() => import('@/features/website/WebsiteScreen').then((m) => ({ default: m.WebsiteScreen })));
 const SettingsScreen = lazy(() => import('@/features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 
-/** Each screen rises in on a soft spring when the route changes (not when a sheet opens). */
 function Page() {
-  const { pathname } = useLocation();
   return (
-    <motion.div
-      key={pathname}
-      initial={{ opacity: 0, y: 14, filter: 'blur(4px)' }}
-      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-      transition={{ type: 'spring', stiffness: 280, damping: 30, mass: 0.9 }}
-    >
+    <PageTransition>
       <Suspense fallback={<RouteFallback />}>
         <Outlet />
       </Suspense>
-    </motion.div>
+    </PageTransition>
   );
 }
 
@@ -104,6 +105,7 @@ function ReadyApp() {
           <Route path="attendance" element={<AttendanceHistory />} />
           <Route path="team" element={<PeopleList />} />
           <Route path="stats" element={<StatsScreen />} />
+          <Route path="website" element={<WebsiteScreen />} />
           <Route path="settings" element={<SettingsScreen />} />
           <Route path="help" element={<HelpScreen />} />
           <Route path="payments" element={<PaymentsScreen />} />
@@ -151,7 +153,9 @@ export default function App() {
               <div className="app-backdrop" />
               <UpdateBanner />
               <ErrorBoundary>
-                <Gate />
+                <Suspense fallback={<SplashScreen />}>
+                  <Gate />
+                </Suspense>
               </ErrorBoundary>
             </AuthProvider>
           </BrowserRouter>

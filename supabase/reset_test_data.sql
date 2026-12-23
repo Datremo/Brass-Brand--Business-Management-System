@@ -55,7 +55,8 @@ begin
     public.members,
     public.instruments,
     public.ceremony_types,
-    public.audit_logs;
+    public.audit_logs,
+    public.band_leads;
 
   -- Back to first-time setup (roster button, default instruments and ceremonies).
   update public.bands set onboarded_at = null, updated_at = now();

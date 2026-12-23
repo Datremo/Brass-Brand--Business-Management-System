@@ -72,7 +72,7 @@ export async function createLocalBand(bandId: string, email: string): Promise<vo
   });
 }
 
-export async function updateBand(fields: Partial<Pick<Band, 'name_mr' | 'name_en' | 'rounding_unit_paise' | 'season_start_month' | 'onboarded_at' | 'register_prefs'>>) {
+export async function updateBand(fields: Partial<Pick<Band, 'name_mr' | 'name_en' | 'rounding_unit_paise' | 'season_start_month' | 'onboarded_at' | 'register_prefs' | 'promo'>>) {
   const c = requireAdmin();
   await tx(() => patchRow('bands', c.bandId, fields));
 }
@@ -264,7 +264,7 @@ export async function duplicateGig(sourceId: string): Promise<string> {
   });
 }
 
-export async function updateGig(id: string, fields: Partial<Pick<Gig, 'gig_date' | 'title' | 'route_from' | 'route_to' | 'ceremony_type_ids' | 'notes' | 'rounding_unit_paise'>>) {
+export async function updateGig(id: string, fields: Partial<Pick<Gig, 'gig_date' | 'title' | 'route_from' | 'route_to' | 'ceremony_type_ids' | 'notes' | 'rounding_unit_paise' | 'manual_amounts'>>) {
   await tx(async () => {
     await assertGigEditable(id);
     await patchRow('gigs', id, fields);
@@ -337,6 +337,44 @@ export async function setPercents(gigId: string, marks: PercentMark[]): Promise<
     }
   });
   return previous;
+}
+
+// ─── Manual amounts (typed instead of calculated) ───────────────────────────
+
+const assertAmount = (v: number | null | undefined) => {
+  if (v != null && (!Number.isSafeInteger(v) || v < 0)) throw new AppError('INVALID_AMOUNT');
+};
+
+/** Type a musician's amount (null = back to the calculated one). */
+export async function setSeatAmount(gigId: string, seatId: string, paise: number | null): Promise<void> {
+  assertAmount(paise);
+  await tx(async () => {
+    await assertGigEditable(gigId);
+    const seat = await db.gig_roster_assignments.get(seatId);
+    if (!seat || seat.gig_id !== gigId) throw new AppError('NOT_FOUND');
+    if (seat.locked_amount_paise !== paise) await patchRow('gig_roster_assignments', seatId, { locked_amount_paise: paise });
+  });
+}
+
+export type BandAmounts = Pick<Gig, 'manual_band1_paise' | 'manual_band2_paise' | 'manual_fund_paise'>;
+
+/** Type बँड 1 / बँड 2 / बँड फंड (null = back to the calculated one). */
+export async function setBandAmounts(gigId: string, fields: BandAmounts): Promise<void> {
+  Object.values(fields).forEach(assertAmount);
+  await tx(async () => {
+    await assertGigEditable(gigId);
+    await patchRow('gigs', gigId, fields);
+  });
+}
+
+/** Forget every typed amount on the order; all boxes show the calculated amounts again. */
+export async function clearTypedAmounts(gigId: string): Promise<void> {
+  await tx(async () => {
+    await assertGigEditable(gigId);
+    const seats = await db.gig_roster_assignments.where('gig_id').equals(gigId).toArray();
+    for (const s of seats) if (s.locked_amount_paise != null) await patchRow('gig_roster_assignments', s.id, { locked_amount_paise: null });
+    await patchRow('gigs', gigId, { manual_band1_paise: null, manual_band2_paise: null, manual_fund_paise: null });
+  });
 }
 
 /**

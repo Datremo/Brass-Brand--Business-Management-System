@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { motion } from 'motion/react';
 import { ChevronRight, HandCoins, Info } from 'lucide-react';
+import { MarchPanel } from '@/components/March';
+import { Rolling } from '@/components/Rolling';
 import { BrandBar, PageHero } from '@/components/PageTop';
 import { Button } from '@/components/ui/button';
 import { Card, Pill, Segmented, Skeleton, type PillTone } from '@/components/ui/controls';
@@ -16,8 +17,6 @@ import { PaymentHistory } from './PaymentHistory';
 
 export const PAY_TONE: Record<PayStatus, PillTone> = { paid: 'present', partial: 'warning', unpaid: 'cancelled', none: 'neutral' };
 export const PAY_LABEL: Record<PayStatus, StringKey> = { paid: 'pay.s.paid', partial: 'pay.s.partial', unpaid: 'pay.s.unpaid', none: 'pay.s.none' };
-
-const fluid = { type: 'spring', stiffness: 260, damping: 30 } as const;
 
 /** Opens a finalized gig with its Settle all panel already open. */
 export function settleHref(gigId: string) {
@@ -46,7 +45,9 @@ export function PaymentsScreen() {
           ]}
         />
         {view === 'history' ? (
-          <PaymentHistory />
+          <div className="swap">
+            <PaymentHistory />
+          </div>
         ) : dues === undefined ? (
           <div className="space-y-3 pt-4">
             {[0, 1, 2].map((i) => (
@@ -55,33 +56,16 @@ export function PaymentsScreen() {
           </div>
         ) : (
           <>
-            {/* Summary: the one number that matters, beside the band marching home. */}
-            <div className="glass-dark relative mt-3 overflow-hidden rounded-[22px] text-white lg:mt-5">
-              <img
-                src="/login/procession.webp"
-                alt=""
-                aria-hidden
-                className="pointer-events-none absolute bottom-0 right-0 h-[40%] max-h-[150px] sm:h-[64%] w-auto object-contain object-right-bottom opacity-[0.18] [filter:brightness(0)_invert(1)]"
-              />
-              <div className="relative z-10 flex flex-col gap-4 px-5 pb-5 pt-4 sm:flex-row sm:items-end sm:gap-10 lg:px-7 lg:pb-6 lg:pt-5">
-                <div>
-                  <p className="text-[13.5px] font-medium text-white/70">{t('pay.totalDue')}</p>
-                  <p className="num mt-0.5 text-[34px] font-bold leading-tight tracking-[-0.02em] text-[#f3cf86] lg:text-[42px]">{formatRupees(dues.totalDuePaise)}</p>
-                </div>
-                <dl className="flex gap-8 pb-1">
-                  <div>
-                    <dt className="text-[12.5px] text-white/65">{t('pay.k.musicians')}</dt>
-                    <dd className="num text-[22px] font-bold leading-tight">{dues.members.length}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[12.5px] text-white/65">{t('pay.k.orders')}</dt>
-                    <dd className="num text-[22px] font-bold leading-tight">{dues.pendingGigs}</dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-            <p className="mt-3 flex items-start gap-2 rounded-2xl bg-primary-soft/70 px-3.5 py-2.5 text-[13.5px] leading-snug text-primary-ink lg:max-w-[760px]">
-              <Info className="mt-0.5 h-4 w-4 shrink-0" />
+            {/* The one number that matters; the band marches along as it gets paid. */}
+            <MarchPanel className="mt-3 lg:mt-4" paidPaise={dues.pendingPaidPaise} duePaise={dues.totalDuePaise}>
+              <p className="text-[13px] font-medium text-white/85 lg:text-[14px]">{t('pay.totalDue')}</p>
+              <p className="font-display text-[34px] font-bold leading-[1.1] text-[#f0c873] lg:text-[44px]">
+                <Rolling paise={dues.totalDuePaise} />
+              </p>
+              <p className="num text-[12.5px] leading-snug text-white/85 lg:text-[14px]">{t('pay.summary', { n: dues.members.length, g: dues.pendingGigs })}</p>
+            </MarchPanel>
+            <p className="mt-2.5 flex items-start gap-1.5 px-0.5 text-[12.5px] leading-snug text-muted lg:max-w-[760px] lg:text-[14px]">
+              <Info className="mt-px h-4 w-4 shrink-0" />
               {t('pay.hint')}
             </p>
             {dues.gigs.length === 0 ? (
@@ -116,12 +100,12 @@ function ByGig({ gigs }: { gigs: GigDues[] }) {
   const members = useMemberMap();
   return (
     <ul className="mt-3 grid items-start gap-3 md:grid-cols-2 lg:mt-4 lg:gap-4 2xl:grid-cols-3">
-      {gigs.map((g, i) => {
+      {gigs.map((g) => {
         const gig = g.item.gig;
         return (
-          <motion.li key={gig.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ ...fluid, delay: Math.min(i, 8) * 0.03 }}>
+          <li key={gig.id}>
             <Card className="overflow-hidden">
-              <button type="button" onClick={() => navigate(`/gigs/${gig.id}`)} className="flex w-full items-start gap-3 p-3.5 text-left">
+              <button type="button" onClick={() => navigate(`/gigs/${gig.id}`)} className="flex w-full items-start gap-3 px-3.5 py-2.5 text-left lg:p-4">
                 <span className="min-w-0 flex-1">
                   <span className="num block text-[13px] font-semibold text-muted">{formatDate(gig.gig_date, { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                   <span className="deva mt-0.5 block break-words text-[16px] font-semibold leading-snug">{gigHeadline(gig) ?? t('gigs.noRoute')}</span>
@@ -142,13 +126,13 @@ function ByGig({ gigs }: { gigs: GigDues[] }) {
                 <>
                   <ul className="divide-y divide-hairline border-t border-hairline bg-fill/40">
                     {g.owed.map((o) => (
-                      <li key={o.memberId} className="flex items-center gap-3 px-3.5 py-2">
+                      <li key={o.memberId} className="flex items-center gap-3 px-3.5 py-1.5 lg:px-4 lg:py-2">
                         <span className="deva min-w-0 flex-1 break-words text-[14.5px]">{memberName(members?.get(o.memberId), pick)}</span>
                         <span className="num shrink-0 text-[14.5px] font-semibold">{formatRupees(o.duePaise)}</span>
                       </li>
                     ))}
                   </ul>
-                  <div className="border-t border-hairline p-3">
+                  <div className="border-t border-hairline p-2.5 lg:p-3">
                     <Button block variant="brass" onClick={() => navigate(settleHref(gig.id))}>
                       <HandCoins className="h-5 w-5" />
                       {t('settle.button')} · <span className="num">{formatRupees(g.duePaise)}</span>
@@ -157,7 +141,7 @@ function ByGig({ gigs }: { gigs: GigDues[] }) {
                 </>
               ) : null}
             </Card>
-          </motion.li>
+          </li>
         );
       })}
     </ul>
@@ -170,10 +154,10 @@ function ByMember({ dues }: { dues: NonNullable<ReturnType<typeof useDues>> }) {
   const members = useMemberMap();
   return (
     <ul className="mt-3 grid items-start gap-3 md:grid-cols-2 lg:mt-4 lg:gap-4 2xl:grid-cols-3">
-      {dues.members.map((m, i) => (
-        <motion.li key={m.memberId} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ ...fluid, delay: Math.min(i, 8) * 0.03 }}>
+      {dues.members.map((m) => (
+        <li key={m.memberId}>
           <Card className="overflow-hidden">
-            <button type="button" onClick={() => navigate(`/team/${m.memberId}`)} className="flex w-full items-center gap-3 p-3.5 text-left">
+            <button type="button" onClick={() => navigate(`/team/${m.memberId}`)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left lg:p-4">
               <span className="min-w-0 flex-1">
                 <span className="deva block break-words text-[16px] font-semibold leading-snug">{memberName(members?.get(m.memberId), pick)}</span>
                 <span className="num mt-0.5 block text-[13px] text-muted">{t('pay.gigsCount', { n: m.gigs.length })}</span>
@@ -193,7 +177,7 @@ function ByMember({ dues }: { dues: NonNullable<ReturnType<typeof useDues>> }) {
               ))}
             </ul>
           </Card>
-        </motion.li>
+        </li>
       ))}
     </ul>
   );

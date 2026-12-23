@@ -1,10 +1,12 @@
 /**
- * "Settle all" for one finalized gig: what each musician is still owed FOR THIS GIG.
- *   due = min( live gig credit − payouts already logged against this gig (net of reversals),
- *              current balance )                                   — never below 0
- * Capping at the balance means an advance already given is not paid out twice.
+ * What each musician is still owed, order by order.
+ *   unpaid(order) = live gig credit − payouts already logged against that order (net of reversals)
+ *   Σ due over all orders ≤ the musician's current balance, and never below 0
+ * Money already given in another way (an advance, a payout not tied to an order) is taken off the
+ * OLDEST unpaid orders first, once. So the orders always add up to what the Team screen says is owed,
+ * and an advance is never deducted from two orders or paid out twice.
  */
-import { balanceOf, liveGigCredits, type LedgerEntry } from './ledger';
+import type { LedgerEntry } from './ledger';
 
 export interface SettleItem {
   memberId: string;
@@ -14,27 +16,62 @@ export interface SettleItem {
   duePaise: number;
 }
 
-export function planGigSettlement(entries: readonly LedgerEntry[], gigId: string): SettleItem[] {
-  const credits = liveGigCredits(entries, gigId).filter((e) => e.account === 'member' && e.member_id);
-  const reversedIds = new Set(entries.filter((e) => e.reverses_txn_id).map((e) => e.reverses_txn_id));
-  const byMember = new Map<string, LedgerEntry[]>();
+/** Every order's settle plan from one pass over the ledger, keyed by gig id. */
+export function planAllSettlements(entries: readonly LedgerEntry[]): Map<string, SettleItem[]> {
+  const reversed = new Set<string>();
+  for (const e of entries) if (e.reverses_txn_id) reversed.add(e.reverses_txn_id);
+
+  const credits = new Map<string, LedgerEntry[]>(); // live credits by member
+  const paid = new Map<string, number>(); // `${gig}|${member}` → paise
+  const balance = new Map<string, number>();
+  const out = new Map<string, SettleItem[]>();
+  const itemOf = new Map<string, SettleItem>(); // credit id → its item
   for (const e of entries) {
     if (e.account !== 'member' || !e.member_id) continue;
-    const list = byMember.get(e.member_id);
-    if (list) list.push(e);
-    else byMember.set(e.member_id, [e]);
+    balance.set(e.member_id, (balance.get(e.member_id) ?? 0) + e.amount_paise);
+    if (!e.gig_id || reversed.has(e.id)) continue;
+    if (e.txn_type === 'payout') {
+      const k = `${e.gig_id}|${e.member_id}`;
+      paid.set(k, (paid.get(k) ?? 0) - e.amount_paise);
+    } else if (e.txn_type === 'gig_credit' && e.amount_paise > 0) {
+      const list = credits.get(e.member_id);
+      if (list) list.push(e);
+      else credits.set(e.member_id, [e]);
+      const item: SettleItem = { memberId: e.member_id, earnedPaise: e.amount_paise, paidForGigPaise: 0, balancePaise: 0, duePaise: 0 };
+      itemOf.set(e.id, item);
+      const plan = out.get(e.gig_id);
+      if (plan) plan.push(item);
+      else out.set(e.gig_id, [item]);
+    }
   }
-  return credits
-    .map((c) => {
-      const mine = byMember.get(c.member_id!) ?? [];
-      const paidForGig = mine
-        .filter((e) => e.txn_type === 'payout' && e.gig_id === gigId && !reversedIds.has(e.id))
-        .reduce((a, e) => a - e.amount_paise, 0);
-      const balance = balanceOf(mine).netPaise;
-      const due = Math.max(0, Math.min(c.amount_paise - paidForGig, balance));
-      return { memberId: c.member_id!, earnedPaise: c.amount_paise, paidForGigPaise: paidForGig, balancePaise: balance, duePaise: due };
-    })
-    .filter((i) => i.earnedPaise > 0);
+
+  const when = (e: LedgerEntry) => `${e.occurred_on}|${e.created_at}|${e.id}`;
+  for (const [memberId, list] of credits) {
+    const net = balance.get(memberId) ?? 0;
+    let unpaidTotal = 0;
+    for (const c of list) {
+      const item = itemOf.get(c.id)!;
+      item.balancePaise = net;
+      item.paidForGigPaise = paid.get(`${c.gig_id}|${memberId}`) ?? 0;
+      item.duePaise = Math.max(0, item.earnedPaise - item.paidForGigPaise);
+      unpaidTotal += item.duePaise;
+    }
+    let covered = Math.max(0, unpaidTotal - Math.max(0, net)); // already given in another way
+    if (!covered) continue;
+    for (const c of [...list].sort((a, b) => (when(a) < when(b) ? -1 : 1))) {
+      const item = itemOf.get(c.id)!;
+      const take = Math.min(item.duePaise, covered);
+      item.duePaise -= take;
+      covered -= take;
+      if (!covered) break;
+    }
+  }
+  return out;
+}
+
+/** "Settle all" for one finalized order. */
+export function planGigSettlement(entries: readonly LedgerEntry[], gigId: string): SettleItem[] {
+  return planAllSettlements(entries).get(gigId) ?? [];
 }
 
 export type PayStatus = 'paid' | 'partial' | 'unpaid' | 'none';

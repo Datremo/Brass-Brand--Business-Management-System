@@ -19,12 +19,13 @@ import { MemberPicker } from '@/components/MemberPicker';
 import { PeriodKinds, PeriodStepper, usePeriod } from '@/components/PeriodFilter';
 import { MemberReport } from './MemberReport';
 import { cn } from '@/lib/utils';
-import { ceremonyLabel, DateTile, gigHeadline, gigStatus } from '@/features/gigs/gig-ui';
+import { ceremonyLabel, DateTile, gigHeadline, gigStatus, memberName, seatName } from '@/features/gigs/gig-ui';
 import { buildHistory, byMember, pct, type HistoryGig, type HistorySeat } from './history';
 
 const fluid = { type: 'spring', stiffness: 300, damping: 32 } as const;
 
 function useHistory(): HistoryGig[] | undefined {
+  const { pick } = useI18n();
   const members = useMemberMap();
   const raw = useLiveQuery(async () => {
     const bandId = getCtx().bandId;
@@ -32,7 +33,7 @@ function useHistory(): HistoryGig[] | undefined {
     const seats = await db.gig_roster_assignments.where('gig_id').anyOf(gigs.map((g) => g.id)).toArray();
     return { gigs, seats };
   }, []);
-  return useMemo(() => (raw && members ? buildHistory({ ...raw, members }) : undefined), [raw, members]);
+  return useMemo(() => (raw && members ? buildHistory({ ...raw, members, nameOf: (s) => seatName(s, members, pick) }) : undefined), [raw, members, pick]);
 }
 
 type View = 'date' | 'musician';
@@ -109,7 +110,7 @@ export function AttendanceHistory() {
           />
         ) : null}
 
-        <div className="mt-3 lg:mt-5">
+        <div key={view} className="swap mt-3 lg:mt-5">
           {!filtered ? (
             <div className="space-y-2.5">
               {[0, 1, 2].map((i) => (
@@ -131,7 +132,7 @@ export function AttendanceHistory() {
               </ul>
               {current ? (
                 <div className="sticky top-6">
-                  <motion.div key={current.gig.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={fluid} className="rounded-[22px] border border-hairline bg-card shadow-[var(--shadow-card)]">
+                  <motion.div key={current.gig.id} transition={fluid} className="rounded-[22px] border border-hairline bg-card shadow-[var(--shadow-card)]">
                     <OrderHeaderDesktop g={current} />
                     <RollCallPanel g={current} instById={instById} />
                   </motion.div>
@@ -141,7 +142,7 @@ export function AttendanceHistory() {
           ) : (
             <ul className="space-y-2.5">
               {filtered.map((g, i) => (
-                <OrderRollCall key={g.gig.id} g={g} instById={instById} index={i} defaultOpen={i === 0} />
+                <OrderRollCall key={g.gig.id} g={g} instById={instById} defaultOpen={i === 0} />
               ))}
             </ul>
           )}
@@ -158,16 +159,16 @@ type StatItem = { value: string; label: string; icon?: ReactNode; ring?: number 
 /** Three small numbers side by side in one card (icon or progress ring, value, label). */
 function StatStrip({ items, className }: { items: StatItem[]; className?: string }) {
   return (
-    <div className={cn('grid grid-cols-3 divide-x divide-hairline rounded-[18px] border border-hairline bg-card py-2.5 shadow-[var(--shadow-card)] lg:py-4', className)}>
+    <div className={cn('grid grid-cols-3 divide-x divide-hairline rounded-[18px] border border-hairline bg-card py-2 shadow-[var(--shadow-card)] lg:py-4', className)}>
       {items.map((it, i) => (
         <div key={i} className="flex min-w-0 items-center gap-2 px-2.5 lg:gap-3.5 lg:px-6">
           {it.ring !== undefined ? (
             <Ring value={it.ring} />
           ) : (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary lg:h-11 lg:w-11">{it.icon}</span>
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary lg:h-11 lg:w-11">{it.icon}</span>
           )}
           <span className="min-w-0">
-            <span className="num block text-[18px] font-bold leading-tight text-ink lg:text-[22px]">{it.value}</span>
+            <span className="num block text-[16.5px] font-bold leading-tight text-ink lg:text-[22px]">{it.value}</span>
             <span className="block text-[11.5px] leading-tight text-muted lg:text-[13px]">{it.label}</span>
           </span>
         </div>
@@ -181,7 +182,7 @@ function Ring({ value }: { value: number }) {
   const c = 2 * Math.PI * r;
   const v = Math.max(0, Math.min(1, value));
   return (
-    <svg viewBox="0 0 36 36" className="h-9 w-9 shrink-0 -rotate-90 lg:h-11 lg:w-11" aria-hidden>
+    <svg viewBox="0 0 36 36" className="h-8 w-8 shrink-0 -rotate-90 lg:h-11 lg:w-11" aria-hidden>
       <circle cx="18" cy="18" r={r} fill="none" stroke="var(--color-fill)" strokeWidth="4" />
       <motion.circle
         cx="18"
@@ -211,7 +212,7 @@ function ShareBar({ share, className }: { share: number; className?: string }) {
   return (
     <span className={cn('block h-1.5 w-full overflow-hidden rounded-full bg-fill', className)}>
       <motion.span
-        className="block h-full rounded-full bg-gradient-to-r from-primary to-brass"
+        className="block h-full rounded-full bg-brass"
         initial={{ width: 0 }}
         animate={{ width: `${Math.round(share * 100)}%` }}
         transition={{ type: 'spring', stiffness: 120, damping: 22 }}
@@ -253,7 +254,7 @@ function OrderSummary({ g, selected, onClick }: { g: HistoryGig; selected: boole
       aria-pressed={selected}
       className={cn(
         'flex w-full items-center gap-3 rounded-[18px] border p-3 text-left transition-colors',
-        selected ? 'border-primary/40 bg-primary-soft/60 shadow-[0_6px_18px_rgb(24_40_90/0.10)]' : 'border-hairline bg-card hover:bg-fill/50',
+        selected ? 'border-primary/40 bg-primary-soft/60' : 'border-hairline bg-card hover:bg-fill/50',
       )}
     >
       <DateTile iso={g.gig.gig_date} formatDate={formatDate} />
@@ -291,7 +292,7 @@ function OrderHeaderDesktop({ g }: { g: HistoryGig }) {
 }
 
 /** Phones: compact header that opens into the roll call. */
-function OrderRollCall({ g, instById, index, defaultOpen }: { g: HistoryGig; instById: Map<string, Instrument>; index: number; defaultOpen: boolean }) {
+function OrderRollCall({ g, instById, defaultOpen }: { g: HistoryGig; instById: Map<string, Instrument>; defaultOpen: boolean }) {
   const i18n = useI18n();
   const { t, formatDate } = i18n;
   const ceremonies = useCeremonies(true);
@@ -302,10 +303,7 @@ function OrderRollCall({ g, instById, index, defaultOpen }: { g: HistoryGig; ins
 
   return (
     <motion.li
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ ...fluid, delay: Math.min(index, 8) * 0.03 }}
-      className="overflow-hidden rounded-[18px] border border-hairline bg-card shadow-[0_1px_2px_rgb(20_32_66/0.04),0_6px_18px_rgb(20_32_66/0.05)]"
+      className="overflow-hidden rounded-[18px] border border-hairline bg-card"
     >
       <button
         type="button"
@@ -314,7 +312,7 @@ function OrderRollCall({ g, instById, index, defaultOpen }: { g: HistoryGig; ins
           setOpen((o) => !o);
         }}
         aria-expanded={open}
-        className="flex w-full items-stretch gap-3 p-3 text-left"
+        className="flex w-full items-stretch gap-2.5 px-3 py-2.5 text-left"
       >
         <DateTile iso={g.gig.gig_date} formatDate={formatDate} />
         <span className="min-w-0 flex-1">
@@ -362,7 +360,7 @@ function RollCallPanel({ g, instById }: { g: HistoryGig; instById: Map<string, I
   const unmarked = g.seats.filter((s) => !s.complete).length;
 
   return (
-    <div className="space-y-3 p-3 lg:space-y-5 lg:p-6">
+    <div className="space-y-2 p-2 lg:space-y-5 lg:p-6">
       {needsMarks(g) ? (
         <div className="flex items-start gap-2.5 rounded-[14px] bg-owes-bg/70 px-3 py-2.5 text-owes-fg lg:px-4 lg:py-3">
           <AlertCircle className="mt-0.5 h-[18px] w-[18px] shrink-0" />
@@ -373,7 +371,9 @@ function RollCallPanel({ g, instById }: { g: HistoryGig; instById: Map<string, I
         </div>
       ) : null}
 
+      {/* Phones already show these three facts in the row that opened this panel. */}
       <StatStrip
+        className="hidden lg:grid"
         items={[
           { icon: <Users className="h-[18px] w-[18px]" />, value: `${g.played} / ${g.seats.length}`, label: t('hist.playedLabel') },
           { ring: g.average, value: pct(g.average), label: t('hist.attendanceLabel') },
@@ -390,7 +390,7 @@ function RollCallPanel({ g, instById }: { g: HistoryGig; instById: Map<string, I
           <button
             type="button"
             onClick={() => navigate(`/gigs/${g.gig.id}`)}
-            className="press flex h-12 w-full items-center justify-center gap-2 rounded-[14px] bg-gradient-to-b from-[#2c4690] to-primary-ink px-6 text-[15.5px] font-semibold text-white shadow-[0_6px_16px_rgb(24_40_90/0.28)] lg:w-auto"
+            className="press flex h-12 w-full items-center justify-center gap-2 rounded-[14px] bg-primary px-6 text-[15.5px] font-semibold text-white lg:w-auto"
           >
             <CircleCheck className="h-5 w-5" />
             {t('hist.markAttendance')}
@@ -414,7 +414,7 @@ function SeatGrid({ seats, instById }: { seats: HistorySeat[]; instById: Map<str
   return (
     <ul className="grid overflow-hidden rounded-[14px] border border-hairline lg:grid-cols-2 lg:gap-px lg:bg-hairline 2xl:grid-cols-3">
       {seats.map((s) => (
-        <li key={s.seatId} className={cn('border-b border-hairline bg-card px-3 py-2.5 last:border-b-0 lg:border-b-0 lg:px-4 lg:py-3', s.replaces && 'bg-replaced-bg/35')}>
+        <li key={s.seatId} className={cn('border-b border-hairline bg-card px-3 py-1.5 last:border-b-0 lg:border-b-0 lg:px-4 lg:py-3', s.replaces && 'bg-replaced-bg/35')}>
           <div className="flex items-center gap-2.5">
             <span className="num w-[22px] shrink-0 text-right text-[12.5px] text-muted">{s.sr}</span>
             <span className={cn('h-2 w-2 shrink-0 rounded-full', dot(s))} />
@@ -424,7 +424,7 @@ function SeatGrid({ seats, instById }: { seats: HistorySeat[]; instById: Map<str
             </span>
             <PctPill share={s.share} complete={s.complete} />
           </div>
-          {s.complete ? <ShareBar share={s.share} className="ml-[42px] mt-2 w-auto" /> : null}
+          {s.complete ? <ShareBar share={s.share} className="ml-[42px] mt-2 hidden w-auto lg:block" /> : null}
         </li>
       ))}
     </ul>
@@ -432,7 +432,7 @@ function SeatGrid({ seats, instById }: { seats: HistorySeat[]; instById: Map<str
 }
 
 function MusicianList({ history, instById }: { history: HistoryGig[]; instById: Map<string, Instrument> }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, pick } = useI18n();
   const members = useMemberMap();
   const [openId, setOpenId] = useState<string | null>(null);
   const rows = useMemo(() => {
@@ -446,18 +446,15 @@ function MusicianList({ history, instById }: { history: HistoryGig[]; instById: 
 
   return (
     <ul className="grid gap-2 lg:grid-cols-2 lg:gap-3 2xl:grid-cols-3">
-      {rows.map((r, i) => {
+      {rows.map((r) => {
         const m = members?.get(r.memberId);
-        const name = r.entries[0]?.seat.name ?? m?.display_name_mr ?? '';
+        const name = r.entries[0]?.seat.name ?? memberName(m, pick);
         const inst = m?.instrument_id ? instById.get(m.instrument_id) : undefined;
         const avg = r.gigs ? r.shareSum / r.gigs : 0;
         const open = openId === r.memberId;
         return (
           <motion.li
             key={r.memberId}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: Math.min(i, 12) * 0.02 }}
             className="self-start overflow-hidden rounded-[18px] border border-hairline bg-card shadow-[var(--shadow-card)]"
           >
             <button

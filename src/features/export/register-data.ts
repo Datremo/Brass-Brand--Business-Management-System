@@ -40,7 +40,11 @@ export interface RegisterData {
     musicians: number;
     /** Band 1 + Band 2 + बँड फंड */
     bandTotal: number;
+    /** manual order finalized with money left over (paise ≤ 0); 0 when the sheet adds up */
+    difference: number;
   } | null;
+  /** amounts were typed by hand */
+  manual: boolean;
   status: 'draft' | 'finalized' | 'reopened' | 'cancelled';
   revision: number;
   roundingUnitPaise: number;
@@ -70,7 +74,7 @@ export function buildRegister(args: {
   const bandName =
     typeof args.bandName === 'string' ? args.bandName : en('band_name') && args.bandName.en ? args.bandName.en : args.bandName.mr;
   const seatById = new Map(seats.map((s) => [s.id, s]));
-  const hasMoney = !!payroll && payroll.inflowPaise > 0;
+  const hasMoney = !!payroll && (payroll.inflowPaise > 0 || payroll.manual);
 
   const memberRows: RegisterRow[] = seats.map((s) => {
     const m = members.get(s.member_id);
@@ -106,8 +110,8 @@ export function buildRegister(args: {
   // बँड 1 (row 30) and बँड 2 (row 31): one full share each, always; then the बँड फंड (leftovers).
   const band = (sr: number | null, name: string, attendance: string, amt: number | null): RegisterRow => ({ kind: 'band', sr, instrument: '', name, note: null, attendance, amountPaise: amt, guest: false });
   const bandRows: RegisterRow[] = [
-    band(30, L.bandShare(1), '100%', hasMoney ? payroll!.band1Paise : null),
-    band(31, L.bandShare(2), '100%', hasMoney ? payroll!.band2Paise : null),
+    band(30, L.bandShare(1), payroll?.bandTyped.band1 ? '' : '100%', hasMoney ? payroll!.band1Paise : null),
+    band(31, L.bandShare(2), payroll?.bandTyped.band2 ? '' : '100%', hasMoney ? payroll!.band2Paise : null),
     band(null, L.bandFund, '', hasMoney ? payroll!.bandFundPaise : null),
   ];
   const rest = memberRows.filter((r) => !placed.has(r)).sort((a, b) => (a.sr ?? 0) - (b.sr ?? 0));
@@ -136,8 +140,10 @@ export function buildRegister(args: {
             net: payroll.netPoolPaise,
             musicians: payroll.memberPayoutsPaise,
             bandTotal: payroll.bandTotalPaise,
+            difference: payroll.differencePaise,
           }
         : null,
+    manual: !!payroll?.manual,
     status: gig.status,
     revision: gig.revision,
     roundingUnitPaise: gig.rounding_unit_paise,

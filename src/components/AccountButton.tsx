@@ -1,21 +1,18 @@
 import { useLocation, useNavigate } from 'react-router';
 import { Drawer } from 'vaul';
-import { BarChart3, ChevronRight, CircleHelp, LogOut, Menu, Settings2, X } from 'lucide-react';
+import { ChevronRight, LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { useSheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { useBand } from '@/data/hooks';
-import { useI18n, type StringKey } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { errorKey } from '@/lib/errors';
+import { NAV } from '@/lib/nav';
 import { cn } from '@/lib/utils';
 import { LangToggle } from './AppHeader';
 
 /** The screens that live in the ☰ menu on phones (the bottom bar holds the daily ones). */
-const MENU_LINKS: { to: string; key: StringKey; Icon: typeof BarChart3 }[] = [
-  { to: '/stats', key: 'nav.stats', Icon: BarChart3 },
-  { to: '/settings', key: 'nav.settings', Icon: Settings2 },
-  { to: '/help', key: 'help.title', Icon: CircleHelp },
-];
+const MENU_LINKS = NAV.filter((n) => !n.dock);
 
 /** Phones: ☰ in the top bar → a panel from the left with the extra screens, language and account. */
 export function MenuButton() {
@@ -43,19 +40,13 @@ export function MenuButton() {
       </button>
       <Drawer.Root open={sheet.isOpen} onOpenChange={(o) => !o && sheet.close()} direction="left">
         <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 z-40 bg-[rgb(17_27_58/0.32)] backdrop-blur-[2px]" />
+          <Drawer.Overlay className="fixed inset-0 z-40 bg-[rgb(40_8_16/0.32)] " />
           <Drawer.Content
             aria-describedby={undefined}
             className="pt-safe fixed inset-y-0 left-0 z-50 flex w-[min(84vw,320px)] flex-col rounded-r-[26px] bg-card shadow-[var(--shadow-sheet)] outline-none"
           >
             {/* Band identity on velvet: the crest from the sign-in screen. */}
-            <div className="relative overflow-hidden rounded-tr-[26px] bg-[radial-gradient(120%_90%_at_20%_0%,#3b2a7a_0%,#1e1747_58%,#130f2e_100%)] px-5 pb-5 pt-4 text-white">
-              <img
-                src="/login/procession.webp"
-                alt=""
-                aria-hidden
-                className="pointer-events-none absolute -bottom-1 -right-6 h-[64px] w-auto object-contain opacity-[0.16] [filter:brightness(0)_invert(1)]"
-              />
+            <div className="relative overflow-hidden rounded-tr-[26px] velvet px-5 pb-5 pt-4 text-white">
               <div className="flex items-start justify-between">
                 <img src="/login/crest.webp" alt="" aria-hidden className="h-[64px] w-auto object-contain drop-shadow-[0_6px_14px_rgb(0_0_0/0.35)]" />
                 <button
@@ -67,10 +58,11 @@ export function MenuButton() {
                   <X className="h-5 w-5" />
                 </button>
               </div>
-              <Drawer.Title className="deva mt-2 text-[20px] font-bold leading-snug text-[#f3cf86]">{band ? pick(band.name_mr, band.name_en) : ''}</Drawer.Title>
+              <Drawer.Title className="font-display mt-2 text-[24px] font-bold leading-snug text-[#f0c873]">{band ? pick(band.name_mr, band.name_en) : ''}</Drawer.Title>
               <p className="text-[12.5px] text-white/70">{t('auth.tagline')}</p>
             </div>
 
+            <div className="cord h-[7px] shrink-0" aria-hidden />
             <nav className="scroll-contain min-h-0 flex-1 overflow-y-auto px-3 py-3">
               {MENU_LINKS.map(({ to, key, Icon }) => {
                 const active = pathname === to || pathname.startsWith(`${to}/`);

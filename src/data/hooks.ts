@@ -58,16 +58,22 @@ export function useGigList(): GigListItem[] | undefined {
     const gigs = (await db.gigs.where('band_id').equals(bandId()).toArray()).filter((g) => !g.deleted_at);
     const ids = gigs.map((g) => g.id);
     const [fins, seats] = await Promise.all([db.gig_financials.bulkGet(ids), db.gig_roster_assignments.where('gig_id').anyOf(ids).toArray()]);
+    const byGig = new Map<string, { seats: number; marked: number }>();
+    for (const s of seats) {
+      if (s.removed_at) continue;
+      const c = byGig.get(s.gig_id) ?? { seats: 0, marked: 0 };
+      c.seats++;
+      if (s.direct_percent_bp != null) c.marked++;
+      byGig.set(s.gig_id, c);
+    }
     return gigs
       .map((gig, i) => {
         const f = fins[i];
-        const gigSeats = seats.filter((s) => s.gig_id === gig.id && !s.removed_at);
-        const marked = gigSeats.filter((s) => s.direct_percent_bp != null).length;
         return {
           gig,
           financials: f,
-          seatCount: gigSeats.length,
-          marked,
+          seatCount: byGig.get(gig.id)?.seats ?? 0,
+          marked: byGig.get(gig.id)?.marked ?? 0,
           netPaise: f ? f.total_call_paise + f.tips_other_paise - f.bus_fare_paise - f.other_expense_paise : 0,
         };
       })

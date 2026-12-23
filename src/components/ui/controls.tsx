@@ -38,7 +38,7 @@ export function Segmented<T extends string>({
             className={cn(
               'relative flex-1 rounded-[11px] px-2 text-[14px] font-semibold transition-colors',
               size === 'md' ? 'h-11' : 'h-9',
-              active ? 'text-ink' : 'text-muted-strong',
+              active ? 'text-primary' : 'text-muted-strong',
             )}
           >
             {active ? (
@@ -81,7 +81,7 @@ export function Chip({
         'inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[14px] font-medium transition-colors active:scale-[0.97]',
         selected
           ? tone === 'neutral'
-            ? 'border-ink bg-ink text-white'
+            ? 'border-primary-ink bg-primary-ink text-white'
             : 'border-primary bg-primary-soft text-primary-ink'
           : 'border-hairline-strong bg-card text-ink',
         className,
@@ -239,7 +239,7 @@ export function EmptyState({
   return (
     <div className="flex flex-col items-center px-8 py-14 text-center">
       <div className="mb-5">{art}</div>
-      <h2 className="text-[19px] font-semibold tracking-[-0.01em] text-ink">{title}</h2>
+      <h2 className="font-display text-[24px] font-bold leading-[1.25] text-ink">{title}</h2>
       {body ? <p className="mt-1.5 max-w-[30ch] text-[15px] text-muted-strong">{body}</p> : null}
       {action ? <div className="mt-6 w-full max-w-xs">{action}</div> : null}
     </div>
@@ -249,7 +249,7 @@ export function EmptyState({
 export function SectionTitle({ children, action, className }: { children: ReactNode; action?: ReactNode; className?: string }) {
   return (
     <div className={cn('flex items-end justify-between gap-3 px-1 pb-2 pt-5', className)}>
-      <h2 className="text-[15px] font-semibold text-muted-strong">{children}</h2>
+      <h2 className="font-display text-[19px] font-bold leading-[1.25] text-ink">{children}</h2>
       {action}
     </div>
   );

@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils';
 import type { PillTone } from '@/components/ui/controls';
 import type { CeremonyType, Gig, Member } from '@/data/types';
 import type { Assignment } from '@/data/types';
@@ -57,16 +58,14 @@ export function memberName(m: Member | undefined, pick: I18n['pick']): string {
   return pick(m.display_name_mr, m.display_name_en);
 }
 
-/** Calendar-style date block shared by the Orders and Attendance lists. */
+/** Date as on the wall calendar at home: a big number, Sundays in red. Shared by the Orders and Attendance lists. */
 export function DateTile({ iso, formatDate }: { iso: string; formatDate: I18n['formatDate'] }) {
   const day = new Date(`${iso}T00:00:00`);
   return (
-    <span className="flex w-[52px] shrink-0 flex-col items-center justify-center rounded-[14px] bg-gradient-to-b from-primary-soft to-[#dfe5f5] py-1.5 text-primary-ink">
-      <span className="deva text-[10.5px] font-semibold uppercase leading-none tracking-[0.04em] opacity-80">{formatDate(iso, { weekday: 'short' })}</span>
-      <span className="num mt-0.5 text-[22px] font-bold leading-none">{day.getDate()}</span>
-      <span className="deva mt-0.5 text-[11px] font-semibold uppercase leading-none">{formatDate(iso, { month: 'short' })}</span>
-      <span className="mt-1 h-[2.5px] w-5 rounded-full bg-brass" />
+    <span className="flex w-[44px] shrink-0 lg:w-[50px] flex-col items-center justify-center border-r border-hairline pr-2">
+      <span className="deva text-[11.5px] font-medium leading-none text-muted">{formatDate(iso, { weekday: 'short' })}</span>
+      <span className={cn('font-display text-[26px] font-bold leading-[1.1] lg:text-[32px]', day.getDay() === 0 ? 'text-danger' : 'text-ink')}>{day.getDate()}</span>
+      <span className="deva text-[11.5px] font-medium leading-none text-muted">{formatDate(iso, { month: 'short' })}</span>
     </span>
   );
 }
-

@@ -2,6 +2,7 @@
  * Row types — identical (snake_case) to the Supabase tables so rows sync without mapping.
  * Money is always integer PAISE.
  */
+import type { PromoSettings } from '@/lib/promo';
 import type { LedgerEntry } from '@/lib/ledger';
 
 export type { LedgerEntry };
@@ -35,6 +36,8 @@ export interface Band extends Synced {
   onboarded_at: string | null;
   /** Sheet language per part, see features/export/register-labels.ts. Missing → Marathi. */
   register_prefs?: Partial<Record<'band_name' | 'headings' | 'instruments' | 'names' | 'ceremonies', 'mr' | 'en'>> | null;
+  /** The public website (migration 13). Undefined on a live device = the database has not been updated yet. */
+  promo?: PromoSettings | null;
   created_at: string;
 }
 
@@ -105,6 +108,12 @@ export interface Gig extends Synced {
   band_share_count: number;
   rounding_unit_paise: 100 | 1000;
   split_mode: SplitMode;
+  /** Manual mode: every amount is typed. Missing on rows from before migration 12 = automatic. */
+  manual_amounts?: boolean;
+  /** Typed बँड 1 / बँड 2 / बँड फंड amounts; null = use the calculated one. */
+  manual_band1_paise?: number | null;
+  manual_band2_paise?: number | null;
+  manual_fund_paise?: number | null;
   status: GigStatus;
   revision: number;
   content_version: number;
@@ -141,6 +150,7 @@ export interface Assignment extends Synced {
   prorate_flat_fee: boolean;
   replaces_assignment_id: string | null;
   direct_percent_bp: number | null;
+  /** Manual mode: the amount typed for this musician; null = use the calculated one. */
   locked_amount_paise: number | null;
   removed_at: string | null;
   created_at: string;
@@ -188,6 +198,9 @@ export interface GigSettlement {
   band_fund_paise: number;
   rounding_remainder_paise: number;
   engine_version: string;
+  manual_amounts?: boolean;
+  /** Σ lines − net pool; negative only when an admin confirmed a manual sheet that leaves money over. */
+  mismatch_paise?: number;
   reopen_reason: string | null;
   finalized_by_email: string | null;
   finalized_at: string;

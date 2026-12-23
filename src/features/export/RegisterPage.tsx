@@ -130,7 +130,9 @@ export const RegisterPage = forwardRef<HTMLDivElement, { data: RegisterData }>(f
           </div>
           <div style={{ fontSize: 11, color: SOFT, marginTop: 6, textAlign: 'center' }}>
             {L.musicians} ₹{formatAmount(data.totals.musicians)} + {L.bandRow} ₹{formatAmount(data.totals.bandTotal)} + {L.expenses} ₹
-            {formatAmount(data.totals.deductions)} = {L.total} ₹{formatAmount(data.totals.inflow)}
+            {formatAmount(data.totals.deductions)}
+            {data.totals.difference < 0 ? ` + ${L.notGiven} ₹${formatAmount(-data.totals.difference)}` : null}
+            {data.totals.difference > 0 ? ` − ${L.overGiven} ₹${formatAmount(data.totals.difference)}` : null} = {L.total} ₹{formatAmount(data.totals.inflow)}
           </div>
         </div>
       ) : null}
@@ -138,7 +140,7 @@ export const RegisterPage = forwardRef<HTMLDivElement, { data: RegisterData }>(f
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: SOFT, marginTop: 8, borderTop: `1px solid ${LINE}`, paddingTop: 5 }}>
         <span>{stamp}</span>
         <span>
-          {L.method} · {L.rounding(data.roundingUnitPaise / 100)}
+          {data.manual ? L.methodManual : `${L.method} · ${L.rounding(data.roundingUnitPaise / 100)}`}
         </span>
       </div>
     </div>

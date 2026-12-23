@@ -182,6 +182,75 @@ describe('supabase migrations', () => {
     expect(h.ok).toBe(true);
   });
 
+  it('the public website shows only what was published, and nothing until it is switched on', async () => {
+    const page = async () => (await one<{ p: Record<string, unknown> | null }>(`select public.public_band_page() as p`)).p;
+    const save = async (promo: object, t: number) => {
+      await asUser(OWNER);
+      await db.query(`update public.bands set promo = $2, field_hlc = $3 where id = $1`, [bandId, JSON.stringify(promo), JSON.stringify({ promo: hlc(t) })]);
+    };
+    await asAnon();
+    expect(await page()).toBeNull();
+
+    await asUser(OWNER);
+    await db.query(`update public.members set phone = '9000000001', field_hlc = $2 where id = $1`, [ids.core1, JSON.stringify({ phone: hlc(9_000) })]);
+    await save({ published: true, show_members: true, phone: '9812345678', tagline_mr: 'वरात' }, 9_001);
+    await asAnon();
+    const p = (await page())!;
+    expect(Object.keys(p).sort()).toEqual(['instruments', 'member_count', 'name_en', 'name_mr', 'programs', 'promo']);
+    expect(p.promo).toEqual({ show_members: true, phone: '9812345678', tagline_mr: 'वरात' });
+    const names = (p.instruments as { members: object[] }[]).flatMap((i) => i.members);
+    expect(names.length).toBeGreaterThan(0);
+    for (const n of names) expect(Object.keys(n).sort()).toEqual(['en', 'mr']);
+    expect(JSON.stringify(p)).not.toContain('9000000001'); // a musician's own number never leaves
+    expect(JSON.stringify(p)).not.toContain('@');
+    await rejects(`select promo from public.bands`, [], /permission denied/);
+
+    await save({ published: true, show_members: false }, 9_002);
+    await asAnon();
+    expect(((await page())!.instruments as { members: object[] }[]).flatMap((i) => i.members)).toEqual([]);
+
+    await asUser(OWNER);
+    for (const bad of [{ instagram: 'javascript:alert(1)' }, { secret: 'x' }, { published: 'yes' }])
+      await rejects(`update public.bands set promo = $2, field_hlc = $3 where id = $1`, [bandId, JSON.stringify(bad), JSON.stringify({ promo: hlc(9_003) })], /bands_promo_shape/);
+    await save({ published: false }, 9_004);
+    await asAnon();
+    expect(await page()).toBeNull();
+  });
+
+  it('website leads: visitors can add one and read nothing, admins read counts and cannot invent any', async () => {
+    const save = async (promo: object, t: number) => {
+      await asUser(OWNER);
+      await db.query(`update public.bands set promo = $2, field_hlc = $3 where id = $1`, [bandId, JSON.stringify(promo), JSON.stringify({ promo: hlc(t) })]);
+    };
+    const add = `select public.log_band_lead($1, $2)`;
+    const stats = async () => (await one<{ s: Record<string, unknown> }>(`select public.band_lead_stats($1, $2) as s`, ['2000-01-01', '2100-01-01'])).s;
+    await asUser(OWNER);
+    await db.query(`insert into public.ceremony_types (band_id, label_mr) values ($1, 'लीड-हळद')`, [bandId]);
+    await asAnon();
+    await db.query(add, ['form', ['लीड-हळद']]); // the website is off: ignored
+    await save({ published: true }, 9_100);
+    await asAnon();
+    await db.query(add, ['form', ['लीड-हळद', 'लीड-हळद', '<script>']]);
+    await db.query(add, ['call', null]);
+    await rejects(add, ['spam', []], /BAD_LEAD/);
+    await rejects(`select * from public.band_leads`, [], /permission denied/);
+    await rejects(`insert into public.band_leads (band_id, kind) values ($1, 'form')`, [bandId], /permission denied/);
+    await rejects(`select public.band_lead_stats()`, [], /permission denied/);
+    await asUser(OWNER);
+    expect(await stats()).toEqual({ form: 1, whatsapp: 0, call: 1, programs: [{ mr: 'लीड-हळद', n: 1 }] });
+    await rejects(`insert into public.band_leads (band_id, kind) values ($1, 'form')`, [bandId], /permission denied/);
+    await rejects(`delete from public.band_leads`, [], /permission denied/);
+    await asUser(STRANGER);
+    expect(await stats()).toEqual({ form: 0, whatsapp: 0, call: 0, programs: [] });
+    await asUser(null);
+    await db.query(`insert into public.band_leads (band_id, kind) select $1, 'form' from generate_series(1, 498)`, [bandId]);
+    await asAnon();
+    await db.query(add, ['call', []]); // over the daily limit: dropped quietly
+    await asUser(OWNER);
+    expect(await stats()).toMatchObject({ form: 499, call: 1 });
+    await save({ published: false }, 9_101);
+  });
+
   it('a second admin runs a gig: sessions, seats, money box, roll call', async () => {
     await asUser(MANAGER);
     await db.query(`insert into public.gigs (id, band_id, gig_date, route_from, route_to, status, revision) values ($1, $2, '2026-12-12', 'अलिबाग', 'पेण', 'finalized', 9)`, [ids.gig, bandId]);
@@ -274,6 +343,30 @@ describe('supabase migrations', () => {
     expect(rev.n).toBe(3);
     const s = await one<{ reason: string }>(`select reopen_reason as reason from public.gig_settlements where revision = 2`);
     expect(s.reason).toBe('Tips were entered too high');
+  });
+
+  it('manual order: money left over needs the flag, more than the net pool is always refused', async () => {
+    await asUser(OWNER);
+    await db.query(`select public.reopen_gig($1, 'type the amounts by hand')`, [ids.gig]);
+    await asUser(MANAGER);
+    const cvNow = async () => Number((await one<{ cv: string }>(`select content_version::text as cv from public.gigs where id = $1`, [ids.gig])).cv);
+    const call = `select public.finalize_gig($1, $2, $3::jsonb) as r`;
+    const body = (a1: number, flag: boolean) => JSON.stringify({ ...JSON.parse(settlement(1070000, a1, 267500, 535000)), allow_mismatch: flag });
+    // Automatic order: the flag alone changes nothing.
+    await rejects(call, [ids.gig, await cvNow(), body(200000, true)], /SUM_MISMATCH/);
+    await db.query(`update public.gigs set manual_amounts = true, manual_band1_paise = 100000, field_hlc = $2 where id = $1`, [
+      ids.gig, JSON.stringify({ manual_amounts: hlc(1000), manual_band1_paise: hlc(1000) }),
+    ]);
+    const g = await one<{ m: boolean; b: string }>(`select manual_amounts as m, manual_band1_paise::text as b from public.gigs where id = $1`, [ids.gig]);
+    expect(g).toEqual({ m: true, b: '100000' });
+    await rejects(`update public.gigs set manual_fund_paise = -1, field_hlc = $2 where id = $1`, [ids.gig, JSON.stringify({ manual_fund_paise: hlc(1001) })], /gigs_manual_nonneg/);
+    await rejects(call, [ids.gig, await cvNow(), body(200000, false)], /SUM_MISMATCH/);
+    await rejects(call, [ids.gig, await cvNow(), body(267600, true)], /SUM_MISMATCH/); // one rupee too much
+    await db.query(call, [ids.gig, await cvNow(), body(200000, true)]);
+    const s = await one<{ d: string; m: boolean }>(`select mismatch_paise::text as d, manual_amounts as m from public.gig_settlements where gig_id = $1 and revision = 3`, [ids.gig]);
+    expect(s).toEqual({ d: '-67500', m: true });
+    const a = await one<{ reason: string }>(`select reason from public.audit_logs where row_id = $1 and action = 'finalize' order by at desc limit 1`, [ids.gig]);
+    expect(a.reason).toMatch(/did not add up/);
   });
 
   it('backup export is for admins only', async () => {

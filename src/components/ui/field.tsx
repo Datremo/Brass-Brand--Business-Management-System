@@ -2,7 +2,7 @@ import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type Texta
 import { cn } from '@/lib/utils';
 
 const fieldBase =
-  'block w-full rounded-[13px] border border-hairline-strong bg-card/90 px-3.5 text-[16px] text-ink placeholder:text-muted/70 outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_4px_rgb(36_59_120/0.14)] disabled:bg-fill disabled:text-muted';
+  'block w-full rounded-[13px] border border-hairline-strong bg-card/90 px-3.5 text-[16px] text-ink placeholder:text-muted/70 outline-none transition-[border-color,box-shadow] focus:border-primary focus:shadow-[0_0_0_4px_rgb(107_18_38/0.14)] disabled:bg-fill disabled:text-muted';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...props },

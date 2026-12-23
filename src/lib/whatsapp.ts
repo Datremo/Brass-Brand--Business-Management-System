@@ -33,6 +33,7 @@ export function gigSummaryText(r: RegisterData): string {
     if (r.totals.deductions) out.push(`${L.deductions}: −${formatRupees(r.totals.deductions)}`);
     out.push(`*${L.net}: ${formatRupees(r.totals.net)}*`);
     out.push(`${L.bandTotal}: ${formatRupees(r.totals.bandTotal)}`);
+    if (r.totals.difference) out.push(`${r.totals.difference < 0 ? L.notGiven : L.overGiven}: ${formatRupees(Math.abs(r.totals.difference))}`);
   }
   return out.join('\n');
 }

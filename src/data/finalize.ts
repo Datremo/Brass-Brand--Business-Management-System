@@ -49,7 +49,8 @@ function rpcError(e: { message?: string } | null): AppError | null {
   return new AppError(code, m);
 }
 
-export async function finalizeGig(gigId: string): Promise<{ revision: number; result: PayrollResult }> {
+/** `override`: the admin confirmed, twice, a manual order whose amounts do not add up. */
+export async function finalizeGig(gigId: string, override?: { differencePaise: number }): Promise<{ revision: number; result: PayrollResult }> {
   const c = getCtx();
   if (!c.isDemo) {
     if (!navigator.onLine) throw new AppError('OFFLINE');
@@ -63,8 +64,12 @@ export async function finalizeGig(gigId: string): Promise<{ revision: number; re
   const bundle = await loadGigBundle(gigId);
   if (bundle.gig.status !== 'draft' && bundle.gig.status !== 'reopened') throw new AppError('GIG_NOT_FINALIZABLE');
   const result = computePayroll(toPayrollInput(bundle));
-  if (!result.canFinalize) throw new AppError('NOT_READY');
-  const payload = toSettlementPayload(result);
+  if (!result.canFinalize) {
+    if (!override || !result.overridable) throw new AppError('NOT_READY');
+    // The sync above can bring in another phone's edits: never save a difference nobody confirmed.
+    if (override.differencePaise !== result.differencePaise) throw new AppError('AMOUNTS_CHANGED');
+  }
+  const payload = toSettlementPayload(result, !!override);
 
   if (!c.isDemo) {
     const sb = getSupabase()!;
@@ -85,7 +90,7 @@ export async function finalizeGig(gigId: string): Promise<{ revision: number; re
       id: settlementId, band_id: c.bandId, gig_id: gigId, revision, content_version: bundle.gig.content_version,
       split_mode: 'pool_split', rounding_unit_paise: bundle.gig.rounding_unit_paise, band_share_count: BAND_SHARES,
       total_inflow_paise: result.inflowPaise, expenses_paise: result.expensesPaise, net_pool_paise: result.netPoolPaise,
-      flat_fees_paise: 0, locked_paise: 0, band_fund_paise: result.bandTotalPaise,
+      flat_fees_paise: 0, locked_paise: payload.locked_paise, manual_amounts: result.manual, mismatch_paise: result.differencePaise, band_fund_paise: result.bandTotalPaise,
       rounding_remainder_paise: result.bandFundPaise, engine_version: result.engineVersion, reopen_reason: reopenReason,
       finalized_by_email: c.email, finalized_at: now,
     };
@@ -106,7 +111,7 @@ export async function finalizeGig(gigId: string): Promise<{ revision: number; re
     });
     await db.ledger_transactions.bulkPut(postings);
     await db.gigs.update(gigId, { status: 'finalized', revision });
-    await db.audit_logs.put({ id: uuidv7(), band_id: c.bandId, actor_email: c.email, table_name: 'gigs', row_id: gigId, action: 'finalize', before: null, after: { revision }, reason: null, at: now });
+    await db.audit_logs.put({ id: uuidv7(), band_id: c.bandId, actor_email: c.email, table_name: 'gigs', row_id: gigId, action: 'finalize', before: null, after: { revision, manual: result.manual, mismatch_paise: result.differencePaise }, reason: result.differencePaise ? 'Totals did not add up; confirmed by the admin' : null, at: now });
   });
   notifyWrite();
   return { revision, result };
