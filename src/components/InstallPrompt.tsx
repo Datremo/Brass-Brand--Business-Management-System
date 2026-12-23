@@ -123,7 +123,7 @@ export function InstallCard({ compact }: { compact?: boolean }) {
   return (
     <div className={compact ? '' : 'rounded-[18px] border border-hairline bg-card p-4 shadow-[var(--shadow-card)]'}>
       <div className="flex items-center gap-3">
-        <img src="/pwa-192x192.png" alt="" className="h-11 w-11 rounded-[12px] shadow-[0_3px_8px_rgb(18_14_44/0.25)]" />
+        <img src="/icons/app-192-v2.png" alt="" className="h-11 w-11 rounded-[12px] shadow-[0_3px_8px_rgb(18_14_44/0.25)]" />
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-semibold">{t('in.cta')}</p>
           <p className="text-[13px] text-muted">{t('in.ctaBody')}</p>

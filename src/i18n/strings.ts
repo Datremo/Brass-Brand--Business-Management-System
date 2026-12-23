@@ -487,7 +487,7 @@ export const en = {
   'help.noMatch': "Nothing matches that. Try another word.",
   'login.mTitle': "Sign in",
   'login.mSub': "For the band owner and approved managers only.",
-  'login.dTitle': "Welcome Back",
+  'login.dTitle': "Welcome back",
   'login.dSub': "Sign in to manage your band’s attendance, payouts and records.",
   'login.approved': "Only approved owner/manager accounts can access.",
   'login.or': "OR",

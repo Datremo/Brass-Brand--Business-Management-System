@@ -55,7 +55,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'prompt',
-      includeAssets: ['favicon.ico', 'favicon-32x32.png', 'apple-touch-icon-180x180.png'],
+      includeAssets: ['favicon.ico', 'icons/*.png'],
       manifest: {
         id: '/',
         name: 'कोळी राजा ब्रास बँड',
@@ -75,16 +75,17 @@ export default defineConfig({
         categories: ['business', 'productivity', 'finance'],
         prefer_related_applications: false,
         icons: [
-          { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
-          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: 'icons/app-64-v2.png', sizes: '64x64', type: 'image/png', purpose: 'any' },
+          { src: 'icons/app-192-v2.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icons/app-512-v2.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icons/maskable-192-v2.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+          { src: 'icons/maskable-512-v2.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         // Long-press the home-screen icon for these.
         shortcuts: [
-          { name: 'New order', short_name: 'New order', url: '/?new=1', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
-          { name: 'Attendance', url: '/attendance', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
-          { name: 'Payments', url: '/payments', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
+          { name: 'New order', short_name: 'New order', url: '/?new=1', icons: [{ src: 'icons/shortcut-new-v2.png', sizes: '192x192' }] },
+          { name: 'Attendance', url: '/attendance', icons: [{ src: 'icons/shortcut-attendance-v2.png', sizes: '192x192' }] },
+          { name: 'Payments', url: '/payments', icons: [{ src: 'icons/shortcut-payments-v2.png', sizes: '192x192' }] },
         ],
       },
       workbox: {

@@ -74,7 +74,7 @@ function FirstSync() {
   const status = useSyncStatus();
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-8 text-center">
-      <img src="/pwa-192x192.png" alt="" className="h-16 w-16 rounded-[18px]" />
+      <img src="/icons/app-192-v2.png" alt="" className="h-16 w-16 rounded-[18px]" />
       <p className="flex items-center gap-2 text-[15px] text-muted-strong">
         {status?.state === 'offline' ? t('sync.offline') : (
           <>

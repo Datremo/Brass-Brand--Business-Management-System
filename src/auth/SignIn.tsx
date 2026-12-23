@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, ArrowRight, ChevronDown, Eye, EyeOff, Info, KeyRound, Languages, Loader2, Lock, Settings2, ShieldCheck, WifiOff } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Eye, EyeOff, Info, KeyRound, Languages, Loader2, Lock, Mail, Settings2, ShieldCheck, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { Cord } from '@/components/March';
 import { Petals, RiseWords, useLean } from '@/components/Stage';
 import { IosInstallSheet, isIos, isStandalone } from '@/components/InstallPrompt';
 import { useI18n, type Lang } from '@/i18n';
@@ -15,7 +16,8 @@ import { MIN_PASSWORD, useAuth } from './AuthProvider';
 
 /*
  * Signed-out screens. The band's photo and name carry the brand; the form stays plain white beside it.
- * Phone: photo on top, form sheet over it, always inside one screen. Desktop (≥1024px): photo panel | form.
+ * Phone: photo on top, form sheet over it, always inside one screen. Desktop (≥1024px): the photo fills the
+ * window and the form stands on it as a tall white sheet, with the band marching along its foot.
  * All words are HTML (never baked into images).
  */
 
@@ -25,6 +27,7 @@ const ASSET = {
   heroMobile: '/login/hero-mobile.webp',
   heroDesktop: '/login/hero-desktop.webp',
   cap: '/login/cap.webp',
+  procession: '/login/procession.webp',
 };
 
 function useOnline() {
@@ -86,7 +89,7 @@ const BAND_MR = 'कोळी राजा ब्रास बँड';
 function BrandWords({ className }: { className?: string }) {
   return (
     <div className={className}>
-      <h1 lang="mr" className="font-display text-balance text-[clamp(34px,min(10.4vw,6.4dvh),54px)] font-extrabold leading-[1.12] lg:max-w-[7em] lg:text-[clamp(48px,min(6vw,13dvh),112px)]">
+      <h1 lang="mr" className="font-display text-balance text-[clamp(34px,min(10.4vw,6.4dvh),54px)] font-extrabold leading-[1.12] lg:whitespace-nowrap lg:text-[clamp(44px,min(6.3vw,15dvh),128px)]">
         <RiseWords now delay={0.35} text={BAND_MR} wordClass="brass-text" />
       </h1>
       <p lang="en" className="text-[min(16px,4.2vw)] font-medium text-white/90 lg:mt-1 lg:text-[clamp(17px,1.5vw,24px)]">
@@ -170,16 +173,36 @@ function FitHeight({ children }: { children: ReactNode }) {
   }, []);
   return (
     <div ref={outer} className="flex min-h-0 flex-1 items-center">
-      <div ref={inner} className="mx-auto w-full max-w-[400px] shrink-0" style={{ transform: scale < 1 ? `scale(${scale})` : undefined }}>
+      <div ref={inner} className="mx-auto w-full max-w-[444px] shrink-0" style={{ transform: scale < 1 ? `scale(${scale})` : undefined }}>
         {children}
       </div>
     </div>
   );
 }
 
-function DesktopFrame({ children }: { children: ReactNode }) {
+/** The band at the foot of the form: it comes a step further with every box filled in, and marches off to the
+ *  app while signing in. Hidden on short windows, where the form needs the height. */
+function FormMarch({ step }: { step: number }) {
+  const still = useReducedMotion();
+  return (
+    <div aria-hidden className="relative -mx-[clamp(28px,3vw,48px)] h-[104px] shrink-0 overflow-hidden rounded-b-[26px] [@media(max-height:779px)]:hidden">
+      <motion.img
+        src={ASSET.procession}
+        alt=""
+        draggable={false}
+        className="absolute bottom-[5px] w-[188px] max-w-none"
+        initial={still ? false : { left: '0%', x: '-100%' }}
+        animate={{ left: `${step * 100}%`, x: step >= 1 ? '6%' : `${-step * 100}%` }}
+        transition={{ type: 'spring', stiffness: 26, damping: 13, delay: step > 0.2 ? 0 : 0.5 }}
+      />
+      <Cord value={step} className="absolute inset-x-0 bottom-0 rounded-none" />
+    </div>
+  );
+}
+
+function DesktopFrame({ children, step }: { children: ReactNode; step?: number }) {
   const { t } = useI18n();
-  // This screen never scrolls: without the reserved scrollbar strip the white reaches the window's edge.
+  // This screen never scrolls: without the reserved scrollbar strip the photo reaches the window's edge.
   useLayoutEffect(() => {
     document.documentElement.style.scrollbarGutter = 'auto';
     return () => {
@@ -187,30 +210,38 @@ function DesktopFrame({ children }: { children: ReactNode }) {
     };
   }, []);
   return (
-    <div className="grid h-dvh grid-cols-[minmax(0,1.32fr)_minmax(440px,1fr)] overflow-hidden bg-white p-3 text-ink">
-      <section className="relative isolate flex flex-col justify-between overflow-hidden rounded-[24px] bg-[#2a0710] p-[clamp(24px,3vw,56px)] text-white">
-        <StagePhoto src={ASSET.heroDesktop} position="object-[40%_50%]" scrim="bg-[linear-gradient(to_top,rgb(42_7_16/0.94)_0%,rgb(42_7_16/0.62)_34%,rgb(42_7_16/0.06)_66%,rgb(42_7_16/0.4)_100%)]" />
-        <img src={ASSET.crest} alt="" className="h-[clamp(56px,11dvh,104px)] w-auto self-start" />
-        <div>
-          <BrandWords />
-          <p className="mt-[min(16px,1.8dvh)] max-w-[40ch] text-[clamp(15px,1.25vw,20px)] leading-relaxed text-white/90">{t('login.d.desc')}</p>
-        </div>
+    <div className="relative isolate flex h-dvh gap-[clamp(20px,3vw,56px)] overflow-hidden bg-[#2a0710] p-[clamp(12px,1.6vw,24px)]">
+      <StagePhoto
+        src={ASSET.heroDesktop}
+        position="object-[0%_50%]"
+        scrim="bg-[linear-gradient(to_top,rgb(26_4_9/0.95)_0%,rgb(26_4_9/0.78)_max(22%,215px),rgb(26_4_9/0.14)_max(46%,330px),transparent_max(62%,430px))]"
+      />
+      <section className="flex min-w-0 flex-1 flex-col justify-end p-[clamp(8px,1.6vw,32px)] text-white">
+        <BrandWords />
+        <p className="mt-[min(10px,1.2dvh)] max-w-[44ch] text-[clamp(15px,1.25vw,20px)] leading-relaxed text-white/85">{t('login.d.desc')}</p>
       </section>
-      <main className="flex min-h-0 flex-col px-[clamp(24px,4vw,72px)] pb-6 pt-2">
-        <div className="flex shrink-0 justify-end">
+      <motion.main
+        initial={{ x: 60, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        transition={{ ...calm, delay: 0.15 }}
+        className="flex min-h-0 w-[clamp(430px,35vw,540px)] shrink-0 flex-col rounded-[26px] bg-white px-[clamp(28px,3vw,48px)] text-ink shadow-[0_30px_80px_-20px_rgb(0_0_0/0.65)]"
+      >
+        <div className="flex shrink-0 items-center justify-between pb-2 pt-[clamp(14px,2.6dvh,28px)]">
+          <img src={ASSET.crest} alt="" className="h-[clamp(48px,8.4dvh,76px)] w-auto" />
           <LanguageSelector tone="light" />
         </div>
         <FitHeight>{children}</FitHeight>
-      </main>
+        {step === undefined ? <div className="h-6 shrink-0" /> : <FormMarch step={step} />}
+      </motion.main>
       <IosInstallSheet />
     </div>
   );
 }
 
 /** Page frame shared by every signed-out screen. The card's content changes; the brand stays. */
-function LoginLayout({ children, dense }: { children: ReactNode; dense?: boolean }) {
+function LoginLayout({ children, dense, step }: { children: ReactNode; dense?: boolean; step?: number }) {
   const desktop = useIsDesktop();
-  return desktop ? <DesktopFrame>{children}</DesktopFrame> : <MobileFrame dense={dense}>{children}</MobileFrame>;
+  return desktop ? <DesktopFrame step={step}>{children}</DesktopFrame> : <MobileFrame dense={dense}>{children}</MobileFrame>;
 }
 
 // ─── Card building blocks ──────────────────────────────────────────────────
@@ -226,8 +257,8 @@ function View({ id, children }: { id: string; children: ReactNode }) {
 function Heading({ title, sub }: { title: string; sub?: ReactNode }) {
   return (
     <div className="mb-[min(16px,1.6dvh)]">
-      <h2 className="font-display text-[clamp(24px,3.9dvh,28px)] font-bold leading-[1.2] text-ink lg:text-[34px]">{title}</h2>
-      {sub ? <p className="mt-1 text-[14px] leading-snug text-muted-strong lg:text-[15px]">{sub}</p> : null}
+      <h2 className="font-display text-[clamp(24px,3.9dvh,28px)] font-bold leading-[1.2] text-ink lg:text-[38px]">{title}</h2>
+      {sub ? <p className="mt-1 text-[14px] leading-snug text-muted-strong lg:text-[16px]">{sub}</p> : null}
     </div>
   );
 }
@@ -240,7 +271,7 @@ function SubmitPill({ busy, disabled, children }: { busy: boolean; disabled?: bo
       disabled={busy || disabled}
       aria-busy={busy}
       className={cn(
-        'group relative flex h-[min(54px,6.6dvh)] min-h-[48px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-[13px] bg-primary px-6 text-[16.5px] font-semibold text-white lg:h-[52px]',
+        'group relative flex h-[min(54px,6.6dvh)] min-h-[48px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-[13px] bg-primary px-6 text-[16.5px] font-semibold text-white lg:h-[56px] lg:text-[17px]',
         'outline-none transition-[transform,background-color,color] duration-200 hover:bg-primary-hover focus-visible:ring-[3px] focus-visible:ring-primary/50 focus-visible:ring-offset-2 active:scale-[0.985]',
         // Light runs across the button once when the mouse arrives.
         'after:absolute after:inset-y-0 after:-left-1/3 after:w-1/4 after:-skew-x-12 after:bg-white/20 hover:enabled:after:left-[115%] hover:enabled:after:transition-[left] hover:enabled:after:duration-700',
@@ -266,6 +297,33 @@ function OutlinePill({ icon, label, onClick }: { icon: ReactNode; label: string;
       {label}
     </button>
   );
+}
+
+/** Desktop: the same second choice, with room to say who it is for. */
+function FirstTimeRow({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="press group mt-5 flex w-full items-center gap-3.5 border-t border-hairline pt-4 text-left outline-none focus-visible:rounded-[13px] focus-visible:ring-[3px] focus-visible:ring-primary/40"
+    >
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brass-soft text-brass-ink">
+        <KeyRound className="h-5 w-5" strokeWidth={1.9} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15.5px] font-semibold leading-snug text-ink group-hover:text-primary">{t('auth.firstTimeShort')}</span>
+        <span className="block text-[13.5px] leading-snug text-muted">{t('auth.firstTimeSub')}</span>
+      </span>
+      <ChevronRight className="h-5 w-5 shrink-0 text-muted transition-transform duration-200 group-hover:translate-x-1 group-hover:text-primary" />
+    </button>
+  );
+}
+
+/** Desktop inputs are taller and carry their sign at the left; phones keep the plain box. */
+const DESK_INPUT = 'lg:h-[54px] lg:pl-12';
+function DeskIcon({ Icon }: { Icon: typeof Mail }) {
+  return <Icon aria-hidden className="pointer-events-none absolute left-4 top-1/2 z-10 hidden h-5 w-5 -translate-y-1/2 text-muted lg:block" strokeWidth={1.8} />;
 }
 
 type Tone = 'error' | 'info' | 'offline';
@@ -299,7 +357,8 @@ function PasswordInput({ id, value, onChange, autoComplete }: { id: string; valu
   const [show, setShow] = useState(false);
   return (
     <div className="relative">
-      <Input id={id} type={show ? 'text' : 'password'} autoComplete={autoComplete} required value={value} onChange={(e) => onChange(e.target.value)} className="pr-14" />
+      <DeskIcon Icon={Lock} />
+      <Input id={id} type={show ? 'text' : 'password'} autoComplete={autoComplete} required value={value} onChange={(e) => onChange(e.target.value)} className={cn('pr-14', DESK_INPUT)} />
       <button
         type="button"
         onClick={() => setShow((s) => !s)}
@@ -411,6 +470,7 @@ export function SignInScreen() {
   const { t } = useI18n();
   const auth = useAuth();
   const online = useOnline();
+  const desktop = useIsDesktop();
   const [mode, setMode] = useState<Mode>('home');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -469,21 +529,28 @@ export function SignInScreen() {
   const formBusy = busy === 'form';
   const newPasswordOk = password.length >= MIN_PASSWORD && password === password2;
 
+  /** How far the band has marched under the desktop form. */
+  const march = busy ? 1 : 0.2 + (emailOk ? 0.3 : 0) + (password ? 0.3 : 0);
+
   const emailField = (
     <Field label={t('auth.email')}>
       {(id) => (
-        <Input
-          id={id}
-          type="email"
-          inputMode="email"
-          autoComplete="username"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
+        <div className="relative">
+          <DeskIcon Icon={Mail} />
+          <Input
+            id={id}
+            type="email"
+            inputMode="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className={DESK_INPUT}
+          />
+        </div>
       )}
     </Field>
   );
@@ -499,9 +566,9 @@ export function SignInScreen() {
     </>
   );
 
-  /** The sign-in form itself: same on phones and desktop, only the frame around it changes. */
+  /** The sign-in form itself. Desktop: the button is always live and the browser points at an empty box. */
   const signInForm = (
-    <form className="space-y-[min(14px,1.6dvh)]" onSubmit={signIn} noValidate>
+    <form className="space-y-[min(14px,1.6dvh)] lg:space-y-4" onSubmit={signIn} noValidate={!desktop}>
       {emailField}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
@@ -519,7 +586,7 @@ export function SignInScreen() {
         <PasswordInput id="signin-password" value={password} onChange={setPassword} autoComplete="current-password" />
       </div>
       <RememberMe checked={remember} onChange={setRemember} />
-      <SubmitPill busy={formBusy} disabled={busy !== null || needsNet || !emailOk || !password}>
+      <SubmitPill busy={formBusy} disabled={busy !== null || needsNet || (!desktop && (!emailOk || !password))}>
         {t('auth.signIn')}
       </SubmitPill>
     </form>
@@ -529,11 +596,15 @@ export function SignInScreen() {
 
   const home = (
     <View id="home-m">
-      <Heading title={t('login.mTitle')} sub={<span className="[@media(max-height:660px)]:hidden">{t('login.mSub')}</span>} />
+      <Heading title={t(desktop ? 'login.dTitle' : 'login.mTitle')} sub={<span className="[@media(max-height:660px)]:hidden">{t(desktop ? 'login.dSub' : 'login.mSub')}</span>} />
       {signInForm}
-      <div className="mt-[min(10px,1.2dvh)]">
-        <OutlinePill icon={firstTimeIcon} label={t('auth.firstTimeShort')} onClick={() => go('create')} />
-      </div>
+      {desktop ? (
+        <FirstTimeRow onClick={() => go('create')} />
+      ) : (
+        <div className="mt-[min(10px,1.2dvh)]">
+          <OutlinePill icon={firstTimeIcon} label={t('auth.firstTimeShort')} onClick={() => go('create')} />
+        </div>
+      )}
       {auth.isDemo ? (
         <div className="-mb-1 mt-1 text-center">
           <LinkButton onClick={onDemo}>
@@ -547,7 +618,7 @@ export function SignInScreen() {
   );
 
   return (
-    <LoginLayout dense={mode !== 'home'}>
+    <LoginLayout dense={mode !== 'home'} step={mode === 'home' ? march : undefined}>
       <AnimatePresence mode="wait" initial={false}>
         {mode === 'home' ? (
           home
